@@ -1,0 +1,73 @@
+# Helm values for kube-prometheus-stack, reduced to what the display needs.
+# Works with plain Helm and with the Flux manifests in this folder
+# (see ../../README.md).
+#
+# Display settings (config.h) for this setup:
+#   PROM_HOST  "<Prometheus service IP>"  PROM_PORT 9090 (LoadBalancer) or 30090 (NodePort)
+#   PROM_JOB   "node-exporter"            the chart's job label for node_exporter
+#   PROM_RATE_WINDOW "2m"                 matches the 30 s scrape interval below
+#   NODE_MAP   { "<node IP>:9100", ... }  node_exporter runs on the host network,
+#                                         so the instance label is the node's IP,
+#                                         and the display's TCP fallback on port
+#                                         9100 reaches it directly.
+
+prometheus:
+  # The display must reach Prometheus from the LAN. Pick ONE of the two.
+  #
+  # a) LoadBalancer (MetalLB, Cilium LB-IPAM, kube-vip, k3s ServiceLB, ...).
+  #    A fixed IP is best, because the display has it compiled in.
+  service:
+    type: LoadBalancer
+    # annotations:
+    #   metallb.io/loadBalancerIPs: "192.168.1.51"   # MetalLB
+    #   lbipam.cilium.io/ips: "192.168.1.51"         # Cilium
+  #
+  # b) NodePort: no load balancer needed. PROM_HOST = any node's IP, PROM_PORT 30090.
+  # service:
+  #   type: NodePort
+  #   nodePort: 30090
+
+  prometheusSpec:
+    # PROM_RATE_WINDOW must be at least 4x this ("2m" for 30s).
+    scrapeInterval: 30s
+    evaluationInterval: 30s
+
+    # Machines outside the cluster (NAS, router, Proxmox host, ...) running
+    # node_exporter. They use the same job name as the in-cluster node-exporter,
+    # so the display (one PROM_JOB) shows them all together.
+    # additionalScrapeConfigs:
+    #   - job_name: node-exporter
+    #     static_configs:
+    #       - targets:
+    #           - 192.168.1.22:9100
+    #           - 192.168.1.23:9100
+
+    # Without a volume, metrics are lost when the pod restarts. The display
+    # only needs the last 30 minutes, but Grafana etc. may want more.
+    retention: 15d
+    # retentionSize: 20GB
+    # storageSpec:
+    #   volumeClaimTemplate:
+    #     spec:
+    #       accessModes: ["ReadWriteOnce"]
+    #       resources:
+    #         requests:
+    #           storage: 25Gi
+
+# Optional, common in homelabs. Not needed by the display.
+#
+# No notification channel yet? Alerts are still visible in Prometheus' web UI.
+# alertmanager:
+#   enabled: false
+#
+# kubeadm, k3s and Talos clusters often serve control-plane metrics on
+# 127.0.0.1 only, and Cilium can replace kube-proxy. Those targets then
+# show as permanently down. Turn off what your cluster doesn't expose:
+# kubeProxy:
+#   enabled: false
+# kubeControllerManager:
+#   enabled: false
+# kubeScheduler:
+#   enabled: false
+# kubeEtcd:
+#   enabled: false

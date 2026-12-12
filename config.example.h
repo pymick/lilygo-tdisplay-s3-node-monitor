@@ -52,7 +52,9 @@
 #define PROM_HOST          "192.168.1.20"          // IP or DNS name
 #define PROM_PORT          9090
 
-// The `job` label of your node_exporter scrape job in prometheus.yml.
+// The `job` label of your node_exporter scrape job (see deploy/README.md):
+//   "node"            deploy/docker-compose (job_name in prometheus.yml)
+//   "node-exporter"   kube-prometheus-stack on Kubernetes
 #define PROM_JOB           "node"
 
 // rate() window for CPU and network. Must be at least 4x the scrape

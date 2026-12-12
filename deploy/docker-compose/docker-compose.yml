@@ -1,0 +1,43 @@
+# Prometheus + node_exporter on one Linux machine (the "monitoring host").
+# Every other machine only needs node_exporter (see ../README.md).
+#
+#   docker compose up -d
+#
+# Display settings (config.h) for this setup:
+#   PROM_HOST  "<IP of this machine>"   PROM_PORT 9090   PROM_JOB "node"
+#
+# Image versions are pinned on purpose. To upgrade, change the tag and run
+# `docker compose pull && docker compose up -d`.
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d   # the display needs only the last 30 min
+      - --web.enable-lifecycle              # allows reloading the config without a restart
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  # Copy this service to every other Docker host you want on the display.
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    container_name: node-exporter
+    restart: unless-stopped
+    # Host network and PID namespace: real NIC names and rates, and port 9100
+    # on the host's own IP (the display checks that port while Prometheus is down).
+    network_mode: host
+    pid: host
+    command:
+      - --path.rootfs=/host   # disk usage of the host's "/", not the container's
+    volumes:
+      - /:/host:ro,rslave
+
+volumes:
+  prometheus-data:

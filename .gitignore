@@ -15,3 +15,6 @@ tools/screensim/out-classic/
 
 # Old UI kept locally for reference
 *.classic
+
+# Temporary reference files
+_temp/

@@ -19,7 +19,7 @@ HomelabDisplay/
   night_sprites.h        generated from sprites/ by tools/sprites/convert.ps1
   night_savers.h         night savers 2-4 (C++ ports of nightsavers/*.html)
   nightsavers/*.html     browser versions of savers 2-4, for trying out changes
-  server/                docker-compose.yml + prometheus.yml for the server
+  deploy/                server side: Docker Compose, Kubernetes (Helm / Flux)
 ```
 
 ## Hardware notes
@@ -92,11 +92,11 @@ no computer reads it.
 
 ## First flash (USB)
 
-1. Set up Prometheus and node_exporter first (see below). Open
+1. Set up Prometheus and node_exporter first (see [Server side](#server-side)). Open
    `http://<prometheus-ip>:9090/targets` and check that every machine is **UP**.
 2. Copy `config.example.h` to `config.h` and fill in:
    - Wi-Fi SSID and password
-   - `PROM_HOST`
+   - `PROM_HOST`, `PROM_PORT` and `PROM_JOB` (they depend on your setup, see [`deploy/README.md`](deploy/README.md))
    - `OTA_PASSWORD`
    - `TIME_ZONE`
    - `NODE_MAP`, using the `instance` labels exactly as the Targets page shows them.
@@ -134,35 +134,29 @@ partition scheme cannot be applied over OTA.
 
 ## Server side
 
-`server/docker-compose.yml` runs Prometheus and node_exporter on the
-monitoring machine. `server/prometheus.yml` lists all machines.
+The display reads node_exporter metrics from Prometheus.
+[`deploy/README.md`](deploy/README.md) explains what it needs and has
+ready-made setups for:
 
-```
-cd server
-# edit prometheus.yml: one "ip:9100" line per machine
-docker compose up -d
-```
-
-On every other machine you only need node_exporter on port 9100. Two ways:
-
-- Debian, Ubuntu or Proxmox VE: `apt install prometheus-node-exporter`
-- Docker: copy the `node-exporter` service from the compose file
+- **Docker Compose** on one machine (`deploy/docker-compose/`)
+- **Kubernetes** with kube-prometheus-stack, via Helm or Flux
+  (`deploy/kubernetes/`)
+- **A Prometheus you already run**: only `PROM_HOST`, `PROM_PORT` and
+  `PROM_JOB` need to match
 
 ### Adding a machine
 
 1. Install node_exporter on it.
-2. Add `ip:9100` to the `node` job in `prometheus.yml`, then run
-   `docker compose restart prometheus`.
+2. Add it to Prometheus. The steps for each setup are in `deploy/README.md`.
 3. Within one refresh it shows up on the display at the end of the list. No
    reflash is needed, because nodes are discovered from Prometheus' `up` metric.
 4. For a friendly name and a fixed position, add it to `NODE_MAP` in
    `config.h` in rack order and flash again (over OTA).
 
-### Replacing the monitoring server
+### Moving Prometheus
 
-Run the same compose file on the new box. Then change `PROM_HOST` in
-`config.h` and flash over OTA. Nothing else depends on which machine runs
-Prometheus.
+Change `PROM_HOST` (and `PROM_PORT`, if it changes) in `config.h` and flash
+over OTA. Nothing else depends on where Prometheus runs.
 
 ## What the display does
 
@@ -227,8 +221,8 @@ Refresh intervals:
 | Screen stays black | Board settings wrong (PSRAM must be OPI). TFT_eSPI setup not selected: the build would stop with an error. |
 | Wi-Fi never connects | The ESP32-S3 has 2.4 GHz only, so make sure the 2.4 GHz band is on. WPA3-only does not work, mixed WPA2/WPA3 does. Check the serial log. |
 | "MONITORING OFFLINE" but Prometheus runs | Open `http://PROM_HOST:9090/api/v1/query?query=up` in a browser. Check the firewall on the Prometheus host. Check that `PROM_JOB` matches `job_name`. |
-| "No nodes found - check PROM_JOB" | `PROM_JOB` differs from the `job_name` in `prometheus.yml`. |
+| "No nodes found - check PROM_JOB" | `PROM_JOB` differs from the job label in Prometheus: `"node"` for the Docker Compose setup, `"node-exporter"` for kube-prometheus-stack. See [`deploy/README.md`](deploy/README.md#checking-the-result). |
 | A machine shows twice | The `NODE_MAP` entry differs from the `instance` label: compare with the Targets page. |
 | TEMP shows "--" | The machine exposes no sensor. This is normal for VMs and containers. Adjust `TEMP_CHIP_REGEX` if a sensor exists under another chip name. |
 | Network rates too low or 0 | The interface name doesn't match `NET_DEVICE_REGEX` (default `en.*\|eth.*\|wl.*`). Find the name with `node_network_receive_bytes_total` in Prometheus. |
-| Disk "--" | Root is not reported as `/`. In Docker, run node_exporter with `--path.rootfs=/host`, as the compose file does. Or set `ROOT_MOUNTPOINT`. |
+| Disk "--" | Root is not reported as `/`. In Docker, run node_exporter with `--path.rootfs=/host`, as the compose file does (kube-prometheus-stack already does this). Or set `ROOT_MOUNTPOINT`. |

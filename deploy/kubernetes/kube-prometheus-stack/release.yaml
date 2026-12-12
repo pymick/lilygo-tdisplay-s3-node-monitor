@@ -1,0 +1,28 @@
+# Flux HelmRelease: Prometheus, Grafana, node-exporter, kube-state-metrics and
+# the Prometheus operator. Values come from values.yaml via a ConfigMap
+# (see kustomization.yaml). Not using Flux? Use plain Helm, see ../../README.md.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: kube-prometheus-stack
+spec:
+  interval: 30m
+  timeout: 10m
+  chart:
+    spec:
+      chart: kube-prometheus-stack
+      version: 96.0.0          # upgrades: change this version (read the chart's upgrade notes first)
+      sourceRef:
+        kind: HelmRepository
+        name: prometheus-community
+      interval: 12h
+  # The chart brings the Prometheus operator's CRDs. Helm itself never updates
+  # CRDs after the first install; with CreateReplace, Flux does on upgrades.
+  install:
+    crds: CreateReplace
+  upgrade:
+    crds: CreateReplace
+  valuesFrom:
+    - kind: ConfigMap
+      name: kube-prometheus-stack-values
+      valuesKey: values.yaml
