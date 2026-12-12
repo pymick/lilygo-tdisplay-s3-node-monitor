@@ -1,0 +1,490 @@
+// =============================================================================
+//  Prometheus queries
+//
+//  Every query below is an *instant* query against /api/v1/query that returns
+//  ONE value per machine (one series per `instance` label). All machines are
+//  fetched with a single request per metric, so the number of requests does
+//  not grow with the number of machines.
+//
+//  Placeholders, filled in from config.h when the firmware starts:
+//    $JOB    PROM_JOB             job label of the node_exporter scrape job
+//    $WIN    PROM_RATE_WINDOW     rate() window, >= 4x the scrape interval
+//    $NET    NET_DEVICE_REGEX     interfaces counted for rx/tx
+//    $ROOT   ROOT_MOUNTPOINT      filesystem shown as "disk"
+//    $CHIPS  TEMP_CHIP_REGEX      hwmon chips that are the CPU temperature
+//
+//  Adding a machine: install node_exporter on it and add it to the `node`
+//  job in prometheus.yml. It shows up on the display within one refresh. Add
+//  it to NODE_MAP in config.h for a friendly name and a fixed position.
+//
+//  Paste any of these queries (with the placeholders replaced) into the
+//  Prometheus web UI (http://<prometheus>:9090/graph) to see what the display
+//  sees.
+// =============================================================================
+#include "prometheus.h"
+#include <WiFi.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
+#include <sys/time.h>
+#include <esp_heap_caps.h>
+#include "settings.h"
+#include "model.h"
+#include "net.h"
+
+namespace {
+
+// --- discovery ---------------------------------------------------------------
+// `up` is written by Prometheus itself for every scrape target: 1 if the last
+// scrape worked, 0 if it failed. Its `instance` labels are the list of
+// machines, and its value is the up/down state.
+const char* const Q_UP = R"Q(up{job="$JOB"})Q";
+
+// --- per-node metrics ----------------------------------------------------------
+struct MetricDef {
+  const char* name;      // for log messages
+  float Node::*field;    // where the value goes
+  const char* promql;
+};
+
+const MetricDef METRICS[] = {
+  // CPU %: node_cpu_seconds_total counts seconds spent per CPU core and mode.
+  // rate() of the "idle" mode is the idle fraction of each core; average it
+  // over all cores of a machine and subtract from 1 to get the busy share.
+  {"cpu", &Node::cpu,
+   R"Q(100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{job="$JOB",mode="idle"}[$WIN]))))Q"},
+
+  // RAM %: memory that is NOT available (MemAvailable already counts caches
+  // the kernel can reclaim as free, so this matches `free -h`'s "available").
+  {"mem", &Node::mem,
+   R"Q(100 * (1 - node_memory_MemAvailable_bytes{job="$JOB"} / node_memory_MemTotal_bytes{job="$JOB"}))Q"},
+
+  // Disk %: used share of the root filesystem. max by (instance) removes
+  // duplicates if the same mountpoint is reported twice (e.g. bind mounts).
+  {"disk", &Node::disk,
+   R"Q(100 * (1 - max by (instance) (node_filesystem_avail_bytes{job="$JOB",mountpoint="$ROOT",fstype!="rootfs"}) / max by (instance) (node_filesystem_size_bytes{job="$JOB",mountpoint="$ROOT",fstype!="rootfs"})))Q"},
+
+  // Temperature, first source that exists for a machine wins (`or`):
+  //  1. hwmon sensors of a CPU chip (coretemp = Intel, k10temp = AMD, ...);
+  //     node_hwmon_chip_names maps the chip id to its driver name.
+  //  2. the hottest thermal zone (/sys/class/thermal; ARM boards, some laptops)
+  //  3. the hottest hwmon sensor of any chip
+  {"temp", &Node::temp,
+   R"Q(max by (instance) (node_hwmon_temp_celsius{job="$JOB"} * on (instance, chip) group_left (chip_name) node_hwmon_chip_names{job="$JOB",chip_name=~"$CHIPS"}) or max by (instance) (node_thermal_zone_temp{job="$JOB"}) or max by (instance) (node_hwmon_temp_celsius{job="$JOB"}))Q"},
+
+  // Load average (1, 5, 15 min) straight from /proc/loadavg
+  {"load1", &Node::load1, R"Q(node_load1{job="$JOB"})Q"},
+  {"load5", &Node::load5, R"Q(node_load5{job="$JOB"})Q"},
+  {"load15", &Node::load15, R"Q(node_load15{job="$JOB"})Q"},
+
+  // Number of CPU threads, to put the load average into context
+  {"cores", &Node::cores, R"Q(count by (instance) (node_cpu_seconds_total{job="$JOB",mode="idle"}))Q"},
+
+  // Uptime in seconds: the machine's clock minus its boot time
+  {"uptime", &Node::uptimeS, R"Q(node_time_seconds{job="$JOB"} - node_boot_time_seconds{job="$JOB"})Q"},
+
+  // Network throughput in bytes/s, summed over the physical interfaces
+  {"rx", &Node::rxBps,
+   R"Q(sum by (instance) (rate(node_network_receive_bytes_total{job="$JOB",device=~"$NET"}[$WIN])))Q"},
+  {"tx", &Node::txBps,
+   R"Q(sum by (instance) (rate(node_network_transmit_bytes_total{job="$JOB",device=~"$NET"}[$WIN])))Q"},
+};
+const size_t METRIC_COUNT = sizeof(METRICS) / sizeof(METRICS[0]);
+
+// Sparkline: the CPU query above, evaluated once per SPARKLINE_STEP_S over the
+// last SPARKLINE_MINUTES with /api/v1/query_range (one request, all nodes).
+// It reuses METRICS[0].
+
+// -----------------------------------------------------------------------------
+
+String s_upQuery;
+String s_metricQueries[METRIC_COUNT];
+
+volatile bool s_refreshNow = true;
+volatile bool s_sparkNow = true;
+volatile bool s_probeNow = false;
+volatile bool s_paused = false;
+
+uint8_t s_promFails = 0;
+bool s_promOnline = false;
+double s_promTime = 0;         // server timestamp of the last result
+uint32_t s_promTimeMs = 0;     // millis() when it was received
+
+// ArduinoJson allocator that prefers the 8 MB PSRAM
+struct SpiRamAllocator : ArduinoJson::Allocator {
+  void* allocate(size_t n) override {
+    void* p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return p ? p : malloc(n);
+  }
+  void deallocate(void* p) override { free(p); }
+  void* reallocate(void* p, size_t n) override {
+    void* q = heap_caps_realloc(p, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return q ? q : heap_caps_realloc(p, n, MALLOC_CAP_8BIT);
+  }
+};
+SpiRamAllocator s_alloc;
+
+// One value per instance from the last instant query
+struct Sample {
+  char instance[64];
+  float value;
+};
+const int MAX_SAMPLES = MAX_NODES * 2;
+Sample s_samples[MAX_SAMPLES];
+int s_sampleCount = 0;
+
+enum class QResult { Ok, Unreachable, BadQuery };
+
+String expand(const char* tmpl) {
+  String s(tmpl);
+  s.replace("$JOB", PROM_JOB);
+  s.replace("$WIN", PROM_RATE_WINDOW);
+  s.replace("$NET", NET_DEVICE_REGEX);
+  s.replace("$ROOT", ROOT_MOUNTPOINT);
+  s.replace("$CHIPS", TEMP_CHIP_REGEX);
+  return s;
+}
+
+String urlEncode(const String& in) {
+  static const char hex[] = "0123456789ABCDEF";
+  String out;
+  out.reserve(in.length() * 3);
+  for (unsigned i = 0; i < in.length(); i++) {
+    const uint8_t c = (uint8_t)in[i];
+    if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+      out += (char)c;
+    } else {
+      out += '%';
+      out += hex[c >> 4];
+      out += hex[c & 0x0F];
+    }
+  }
+  return out;
+}
+
+void notePromTime(double ts) {
+  s_promTime = ts;
+  s_promTimeMs = millis();
+  // No NTP (e.g. no internet)? Take the wall clock from Prometheus.
+  if (!model::timeValid() && ts > 1700000000) {
+    struct timeval tv;
+    tv.tv_sec = (time_t)ts;
+    tv.tv_usec = 0;
+    settimeofday(&tv, nullptr);
+    LOGF("[prom] clock set from Prometheus\n");
+  }
+}
+
+double promNow() {
+  if (s_promTimeMs) return s_promTime + (millis() - s_promTimeMs) / 1000.0;
+  if (model::timeValid()) return (double)time(nullptr);
+  return 0;
+}
+
+// GET a Prometheus API path and parse the JSON body through `filter`
+// (only the fields we need are kept, which keeps memory use small).
+QResult getJson(const String& path, JsonDocument& filter, JsonDocument& doc) {
+  WiFiClient client;
+  HTTPClient http;
+  http.setConnectTimeout(HTTP_CONNECT_TIMEOUT_MS);
+  http.setTimeout(HTTP_TIMEOUT_MS);
+  http.useHTTP10(true);       // no chunked encoding -> the body can be streamed into ArduinoJson
+  http.setReuse(false);
+  if (!http.begin(client, PROM_HOST, PROM_PORT, path)) return QResult::Unreachable;
+
+  const int code = http.GET();
+  if (code <= 0) {
+    LOGF("[prom] request failed: %s\n", HTTPClient::errorToString(code).c_str());
+    http.end();
+    return QResult::Unreachable;
+  }
+  if (code != 200 && code != 400 && code != 422) {
+    LOGF("[prom] HTTP %d\n", code);
+    http.end();
+    return QResult::Unreachable;
+  }
+  const DeserializationError err =
+      deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+  http.end();
+  if (err) {
+    LOGF("[prom] JSON error: %s\n", err.c_str());
+    return QResult::Unreachable;
+  }
+  if (strcmp(doc["status"] | "", "success") != 0) {
+    LOGF("[prom] query error (HTTP %d): %s\n", code, doc["error"] | "?");
+    return QResult::BadQuery;
+  }
+  return QResult::Ok;
+}
+
+int findSample(const char* instance) {
+  for (int i = 0; i < s_sampleCount; i++) {
+    if (strcmp(s_samples[i].instance, instance) == 0) return i;
+  }
+  return -1;
+}
+
+// Instant query -> s_samples (instance -> value)
+QResult instantQuery(const String& promql) {
+  s_sampleCount = 0;
+
+  JsonDocument filter;
+  filter["status"] = true;
+  filter["error"] = true;
+  filter["data"]["result"][0]["metric"]["instance"] = true;
+  filter["data"]["result"][0]["value"] = true;
+
+  JsonDocument doc(&s_alloc);
+  const QResult r = getJson("/api/v1/query?query=" + urlEncode(promql), filter, doc);
+  if (r != QResult::Ok) return r;
+
+  for (JsonObject res : doc["data"]["result"].as<JsonArray>()) {
+    const char* inst = res["metric"]["instance"] | "";
+    if (!inst[0]) continue;
+    JsonArray v = res["value"];               // [ <unix time>, "<value>" ]
+    const double ts = v[0] | 0.0;
+    if (ts > 0) notePromTime(ts);
+    const float val = strtof(v[1] | "NaN", nullptr);
+    int i = findSample(inst);
+    if (i < 0) {
+      if (s_sampleCount >= MAX_SAMPLES) continue;
+      i = s_sampleCount++;
+      strlcpy(s_samples[i].instance, inst, sizeof(s_samples[i].instance));
+      s_samples[i].value = val;
+    } else if (val > s_samples[i].value) {
+      s_samples[i].value = val;               // several series per node: keep the max
+    }
+  }
+  return QResult::Ok;
+}
+
+void onPromFailure() {
+  if (s_promFails < 255) s_promFails++;
+  if (s_promFails < PROM_FAILS_BEFORE_OFFLINE) return;
+  if (!s_promOnline && s_promFails > PROM_FAILS_BEFORE_OFFLINE) return;
+  s_promOnline = false;
+  ModelLock lock;
+  Model& m = model::m();
+  if (m.prom != PromState::Offline) LOGF("[prom] monitoring OFFLINE, falling back to TCP checks\n");
+  m.prom = PromState::Offline;
+  for (int i = 0; i < m.count; i++) m.nodes[i].promCovered = false;
+  m.version++;
+  s_probeNow = true;                          // check the machines directly, now
+}
+
+// 1. `up` -> node list + up/down state, 2. all metrics
+void instantCycle() {
+  const QResult r = instantQuery(s_upQuery);
+  if (r != QResult::Ok) {
+    onPromFailure();
+    return;
+  }
+  const bool wasOnline = s_promOnline;
+  s_promFails = 0;
+  s_promOnline = true;
+  if (!wasOnline) s_sparkNow = true;          // fill the sparklines after an outage
+
+  bool listChanged = false;
+  {
+    ModelLock lock;
+    Model& m = model::m();
+    const uint32_t now = millis();
+    for (int i = 0; i < m.count; i++) m.nodes[i].promCovered = false;
+
+    for (int s = 0; s < s_sampleCount; s++) {
+      int idx = model::find(s_samples[s].instance);
+      if (idx < 0) {
+        idx = model::ensure(s_samples[s].instance);   // newly discovered machine
+        if (idx < 0) continue;
+        listChanged = true;
+      }
+      Node& n = m.nodes[idx];
+      n.promCovered = true;
+      n.missingSinceMs = 0;
+      model::observe(n, s_samples[s].value >= 1.0f, now);
+    }
+
+    // Auto-discovered machines that were removed from prometheus.yml are
+    // forgotten after a while. NODE_MAP machines stay (TCP-checked instead).
+    for (int i = m.count - 1; i >= 0; i--) {
+      Node& n = m.nodes[i];
+      if (n.promCovered) continue;
+      if (n.missingSinceMs == 0) {
+        n.missingSinceMs = now ? now : 1;
+      } else if (n.rackPos < 0 && now - n.missingSinceMs > FORGET_NODE_AFTER_MS) {
+        model::removeAt(i);
+        listChanged = true;
+      }
+    }
+
+    if (m.prom != PromState::Online) LOGF("[prom] monitoring online\n");
+    m.prom = PromState::Online;
+    m.promLastOkMs = now;
+    m.promLastOkEpoch = model::timeValid() ? time(nullptr) : 0;
+    m.version++;
+  }
+  if (listChanged) model::saveDiscovered();
+
+  for (size_t q = 0; q < METRIC_COUNT; q++) {
+    if (s_paused || !net::connected()) return;
+    const QResult qr = instantQuery(s_metricQueries[q]);
+    if (qr == QResult::Unreachable) {         // Prometheus went away mid-cycle
+      onPromFailure();
+      return;
+    }
+    if (qr != QResult::Ok) continue;          // bad query (logged), skip this metric
+
+    ModelLock lock;
+    Model& m = model::m();
+    for (int i = 0; i < m.count; i++) {
+      Node& n = m.nodes[i];
+      if (!n.promCovered) continue;
+      const int s = findSample(n.instance);
+      if (s >= 0) {
+        n.*(METRICS[q].field) = s_samples[s].value;
+      } else if (n.state == NodeState::Up) {
+        n.*(METRICS[q].field) = NAN;          // machine doesn't export it (e.g. no sensor)
+      }                                       // down machines keep their last values
+    }
+    m.version++;
+  }
+
+  ModelLock lock;
+  Model& m = model::m();
+  const uint32_t now = millis();
+  for (int i = 0; i < m.count; i++) {
+    Node& n = m.nodes[i];
+    if (n.promCovered && n.state == NodeState::Up) n.metricsMs = now;
+  }
+  m.version++;
+}
+
+// CPU history for the sparklines, one query_range request for all nodes
+void sparkCycle() {
+  const double nowTs = promNow();
+  if (nowTs <= 0) return;
+  const long step = SPARKLINE_STEP_S;
+  const long end = (long)(nowTs / step) * step;             // aligned to the step
+  const long start = end - (long)(SPARK_POINTS - 1) * step;
+
+  String path = "/api/v1/query_range?query=" + urlEncode(s_metricQueries[0]);
+  path += "&start=" + String(start) + "&end=" + String(end) + "&step=" + String(step);
+
+  JsonDocument filter;
+  filter["status"] = true;
+  filter["error"] = true;
+  filter["data"]["result"][0]["metric"]["instance"] = true;
+  filter["data"]["result"][0]["values"] = true;
+
+  JsonDocument doc(&s_alloc);
+  const QResult r = getJson(path, filter, doc);
+  if (r == QResult::Unreachable) {
+    onPromFailure();
+    return;
+  }
+  if (r != QResult::Ok) return;
+
+  ModelLock lock;
+  Model& m = model::m();
+  for (JsonObject res : doc["data"]["result"].as<JsonArray>()) {
+    const int idx = model::find(res["metric"]["instance"] | "");
+    if (idx < 0) continue;
+    Node& n = m.nodes[idx];
+    for (int k = 0; k < SPARK_POINTS; k++) n.spark[k] = NAN;
+    for (JsonArray pt : res["values"].as<JsonArray>()) {    // [ [ts, "v"], ... ]
+      const double ts = pt[0] | 0.0;
+      const long k = lround((ts - start) / step);
+      if (k < 0 || k >= SPARK_POINTS) continue;
+      n.spark[k] = strtof(pt[1] | "NaN", nullptr);
+    }
+  }
+  m.version++;
+}
+
+// Fallback: TCP connect to node_exporter's port on machines Prometheus
+// can't tell us about (Prometheus offline, or machine not scraped by it).
+bool tcpProbe(const char* instance) {
+  char host[64];
+  strlcpy(host, instance, sizeof(host));
+  if (host[0] == '[') return false;           // IPv6 literals: not supported here
+  uint16_t port = NODE_EXPORTER_PORT;
+  char* colon = strrchr(host, ':');
+  if (colon) {
+    port = (uint16_t)atoi(colon + 1);
+    *colon = '\0';
+  }
+  IPAddress ip;
+  if (!ip.fromString(host) && !WiFi.hostByName(host, ip)) return false;
+  WiFiClient c;
+  const bool ok = c.connect(ip, port, PROBE_TIMEOUT_MS) == 1;
+  c.stop();
+  return ok;
+}
+
+void probeCycle() {
+  static char targets[MAX_NODES][64];
+  int count = 0;
+  {
+    ModelLock lock;
+    Model& m = model::m();
+    for (int i = 0; i < m.count; i++) {
+      if (!m.nodes[i].promCovered) strlcpy(targets[count++], m.nodes[i].instance, 64);
+    }
+  }
+  for (int t = 0; t < count; t++) {
+    if (s_paused || !net::connected()) return;
+    const bool ok = tcpProbe(targets[t]);
+    ModelLock lock;
+    Model& m = model::m();
+    const int idx = model::find(targets[t]);
+    if (idx < 0 || m.nodes[idx].promCovered) continue;   // Prometheus took over meanwhile
+    model::observe(m.nodes[idx], ok, millis());
+    m.version++;
+  }
+}
+
+void taskMain(void*) {
+  uint32_t lastInstant = 0, lastSpark = 0, lastProbe = 0;
+  for (;;) {
+    if (s_paused || !net::connected()) {
+      vTaskDelay(pdMS_TO_TICKS(200));
+      continue;
+    }
+    uint32_t now = millis();
+    if (s_refreshNow || now - lastInstant >= REFRESH_INTERVAL_MS) {
+      s_refreshNow = false;
+      lastInstant = now;
+      instantCycle();
+    }
+    now = millis();
+    if (s_promOnline && (s_sparkNow || now - lastSpark >= SPARKLINE_INTERVAL_MS)) {
+      s_sparkNow = false;
+      lastSpark = now;
+      sparkCycle();
+    }
+    now = millis();
+    if (s_probeNow || now - lastProbe >= PROBE_INTERVAL_MS) {
+      s_probeNow = false;
+      lastProbe = now;
+      probeCycle();
+    }
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+}
+
+}  // namespace
+
+namespace prom {
+
+void begin() {
+  s_upQuery = expand(Q_UP);
+  for (size_t i = 0; i < METRIC_COUNT; i++) s_metricQueries[i] = expand(METRICS[i].promql);
+  LOGF("[prom] %s:%d, job \"%s\", %u metric queries\n", PROM_HOST, PROM_PORT, PROM_JOB,
+       (unsigned)METRIC_COUNT);
+  // Core 0 (next to the Wi-Fi stack); the Arduino loop() runs on core 1.
+  xTaskCreatePinnedToCore(taskMain, "prom", 12288, nullptr, 1, nullptr, 0);
+}
+
+void requestRefresh() { s_refreshNow = true; }
+void pause(bool paused) { s_paused = paused; }
+
+}  // namespace prom

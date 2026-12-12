@@ -1,0 +1,236 @@
+// Loads config.h and fills in a default for every setting it does not define.
+// Edit config.h, not this file.
+#pragma once
+#include <Arduino.h>
+
+#define FW_VERSION "1.2.1"
+
+// Board pins, checked against LilyGO's T-Display-S3 pin_config.h
+// (examples/*/pin_config.h) and the pin map in their README.
+#define PIN_POWER_ON   15   // LCD + peripheral power enable, must be HIGH
+#define PIN_LCD_BL     38   // backlight (PWM)
+#define PIN_BUTTON_1   0    // BOOT button
+#define PIN_BUTTON_2   14   // second user button
+
+// Colour helper for config.h: 8-bit r, g, b -> RGB565
+#define RGB565(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
+
+// One entry of NODE_MAP in config.h
+struct NodeAlias {
+  const char* instance;  // Prometheus `instance` label ("ip:port" or "ip")
+  const char* name;      // friendly name shown on screen
+};
+
+#if __has_include("config.h")
+  #include "config.h"
+#else
+  #error "config.h not found: copy config.example.h to config.h and edit it."
+#endif
+
+#if !defined(WIFI_SSID) || !defined(WIFI_PASSWORD) || !defined(PROM_HOST)
+  #error "config.h must define WIFI_SSID, WIFI_PASSWORD and PROM_HOST."
+#endif
+
+// ---- defaults ---------------------------------------------------------------
+#ifndef DEVICE_HOSTNAME
+  #define DEVICE_HOSTNAME "homelab-display"
+#endif
+#ifndef WIFI_RETRY_INTERVAL_MS
+  #define WIFI_RETRY_INTERVAL_MS 15000
+#endif
+#ifndef WIFI_REBOOT_AFTER_MS
+  #define WIFI_REBOOT_AFTER_MS (30UL * 60UL * 1000UL)
+#endif
+#ifndef OTA_PASSWORD
+  #define OTA_PASSWORD ""
+#endif
+#ifndef TIME_ZONE
+  #define TIME_ZONE "UTC0"
+#endif
+#ifndef NTP_SERVER_1
+  #define NTP_SERVER_1 "pool.ntp.org"
+#endif
+#ifndef NTP_SERVER_2
+  #define NTP_SERVER_2 "time.cloudflare.com"
+#endif
+#ifndef PROM_PORT
+  #define PROM_PORT 9090
+#endif
+#ifndef PROM_JOB
+  #define PROM_JOB "node"
+#endif
+#ifndef PROM_RATE_WINDOW
+  #define PROM_RATE_WINDOW "2m"
+#endif
+#ifndef NET_DEVICE_REGEX
+  #define NET_DEVICE_REGEX "en.*|eth.*|wl.*"
+#endif
+#ifndef ROOT_MOUNTPOINT
+  #define ROOT_MOUNTPOINT "/"
+#endif
+#ifndef TEMP_CHIP_REGEX
+  #define TEMP_CHIP_REGEX "coretemp|k10temp|zenpower|cpu_thermal|cpu-thermal|soc_thermal"
+#endif
+#ifndef NODE_EXPORTER_PORT
+  #define NODE_EXPORTER_PORT 9100   // used for TCP checks when instance has no port
+#endif
+
+#ifndef REFRESH_INTERVAL_MS
+  #define REFRESH_INTERVAL_MS 10000
+#endif
+#ifndef SPARKLINE_INTERVAL_MS
+  #define SPARKLINE_INTERVAL_MS 60000
+#endif
+#ifndef SPARKLINE_MINUTES
+  #define SPARKLINE_MINUTES 30
+#endif
+#ifndef SPARKLINE_STEP_S
+  #define SPARKLINE_STEP_S 60
+#endif
+#ifndef PROBE_INTERVAL_MS
+  #define PROBE_INTERVAL_MS 15000
+#endif
+#ifndef HTTP_CONNECT_TIMEOUT_MS
+  #define HTTP_CONNECT_TIMEOUT_MS 1500
+#endif
+#ifndef HTTP_TIMEOUT_MS
+  #define HTTP_TIMEOUT_MS 3000
+#endif
+#ifndef PROBE_TIMEOUT_MS
+  #define PROBE_TIMEOUT_MS 800
+#endif
+#ifndef PROM_FAILS_BEFORE_OFFLINE
+  #define PROM_FAILS_BEFORE_OFFLINE 2
+#endif
+#ifndef DOWN_CONFIRMATIONS
+  #define DOWN_CONFIRMATIONS 2
+#endif
+#ifndef FORGET_NODE_AFTER_MS
+  #define FORGET_NODE_AFTER_MS (15UL * 60UL * 1000UL)
+#endif
+#ifndef STALE_AFTER_MS
+  #define STALE_AFTER_MS (3UL * REFRESH_INTERVAL_MS)   // grey out values older than this
+#endif
+
+#ifndef WARN_PCT
+  #define WARN_PCT 70
+#endif
+#ifndef CRIT_PCT
+  #define CRIT_PCT 90
+#endif
+#ifndef TEMP_WARN_C
+  #define TEMP_WARN_C 70
+#endif
+#ifndef TEMP_CRIT_C
+  #define TEMP_CRIT_C 85
+#endif
+#ifndef TEMP_BAR_MAX_C
+  #define TEMP_BAR_MAX_C 100
+#endif
+
+#ifndef DISPLAY_ROTATION
+  #define DISPLAY_ROTATION 1
+#endif
+#ifndef BUTTON_UPPER_PIN
+  #define BUTTON_UPPER_PIN PIN_BUTTON_2
+#endif
+#ifndef BUTTON_LOWER_PIN
+  #define BUTTON_LOWER_PIN PIN_BUTTON_1
+#endif
+#ifndef LONG_PRESS_MS
+  #define LONG_PRESS_MS 700
+#endif
+#ifndef IDLE_RETURN_MS
+  #define IDLE_RETURN_MS 30000
+#endif
+#ifndef OVERVIEW_PAGE_MS
+  #define OVERVIEW_PAGE_MS 5000
+#endif
+#ifndef BACKLIGHT_LEVEL
+  #define BACKLIGHT_LEVEL 180
+#endif
+#ifndef BOOT_SCREEN_MS
+  #define BOOT_SCREEN_MS 4000
+#endif
+#ifndef NIGHT_MODE
+  #define NIGHT_MODE 1
+#endif
+#ifndef NIGHT_START_HOUR
+  #define NIGHT_START_HOUR 23
+#endif
+#ifndef NIGHT_END_HOUR
+  #define NIGHT_END_HOUR 6
+#endif
+#ifndef NIGHT_WAKE_MS
+  #define NIGHT_WAKE_MS (15UL * 60UL * 1000UL)
+#endif
+#ifndef NIGHT_SAVER
+  #define NIGHT_SAVER 0             // 0 = random each time, 1..4 = fixed animation
+#endif
+#ifndef NIGHT_SPRITE_SCALE
+  #define NIGHT_SPRITE_SCALE 2      // one PNG pixel = 2 x 2 display pixels
+#endif
+#ifndef NIGHT_BACKLIGHT_LEVEL
+  #define NIGHT_BACKLIGHT_LEVEL BACKLIGHT_LEVEL
+#endif
+#ifndef BOOT_SCREEN_MAX_MS
+  #define BOOT_SCREEN_MAX_MS 20000   // leave the boot screen even without Wi-Fi
+#endif
+
+// "Glass terminal" palette
+#ifndef COLOR_BG
+  #define COLOR_BG RGB565(0x00, 0x00, 0x00)      // terminal black
+#endif
+#ifndef COLOR_TEXT
+  #define COLOR_TEXT RGB565(0xE6, 0xE6, 0xE6)    // primary text
+#endif
+#ifndef COLOR_MUTED
+  #define COLOR_MUTED RGB565(0x6B, 0x6B, 0x6B)   // labels, timestamps, meta
+#endif
+#ifndef COLOR_DIM
+  #define COLOR_DIM RGB565(0x3A, 0x3A, 0x3A)     // stale values, empty bar cells
+#endif
+#ifndef COLOR_TRACK
+  #define COLOR_TRACK RGB565(0x44, 0x44, 0x44)   // dashed dividers
+#endif
+#ifndef COLOR_OK
+  #define COLOR_OK RGB565(0x4A, 0xDE, 0x80)      // accent + healthy
+#endif
+#ifndef COLOR_WARN
+  #define COLOR_WARN RGB565(0xFB, 0xBF, 0x24)
+#endif
+#ifndef COLOR_CRIT
+  #define COLOR_CRIT RGB565(0xF8, 0x71, 0x71)
+#endif
+// Soft colour blobs that glow through the glass panels, as 0xRRGGBB
+#ifndef GLOW_COLOR_1
+  #define GLOW_COLOR_1 0x0F3D2A                  // deep green, bottom left
+#endif
+#ifndef GLOW_COLOR_2
+  #define GLOW_COLOR_2 0x231A45                  // muted violet, top right
+#endif
+// 0 = flat panels without glass, glow and background blobs
+#ifndef GLASS_EFFECTS
+  #define GLASS_EFFECTS 1
+#endif
+// Shell prompt pill in the top strip: "user@host ~ status"
+#ifndef PROMPT_USER
+  #define PROMPT_USER "admin"
+#endif
+#ifndef PROMPT_HOST
+  #define PROMPT_HOST "homelab"
+#endif
+
+#ifndef MAX_NODES
+  #define MAX_NODES 24
+#endif
+
+// Serial logging. Never blocks (see setup()), so it is safe to leave on.
+#ifndef LOG_ENABLED
+  #define LOG_ENABLED 1
+#endif
+#if LOG_ENABLED
+  #define LOGF(...) Serial.printf(__VA_ARGS__)
+#else
+  #define LOGF(...) do {} while (0)
+#endif
