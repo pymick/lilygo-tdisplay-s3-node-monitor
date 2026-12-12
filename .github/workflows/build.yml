@@ -1,6 +1,7 @@
 # Builds the firmware with PlatformIO on every push and pull request.
-# Uses config.example.h as config.h, so the binaries contain placeholder
-# Wi-Fi settings: they prove the code compiles, they are not for flashing yet.
+# 1. without user_config.h: the generic firmware, set up on the device
+#    (serial console for now). These binaries are uploaded.
+# 2. with user_config.example.h, to check that the template still compiles.
 name: Build firmware
 
 on:
@@ -34,11 +35,18 @@ jobs:
       - name: Install PlatformIO
         run: pip install platformio
 
-      - name: Use the example config
-        run: cp config.example.h config.h
+      # The generic firmware comes first and is copied aside: the second
+      # build reuses the build folder and would overwrite it.
+      - name: Build the generic firmware
+        run: |
+          pio run -e t-display-s3
+          mkdir dist
+          cp .pio/build/t-display-s3/firmware.bin .pio/build/t-display-s3/factory.bin dist/
 
-      - name: Build
-        run: pio run -e t-display-s3
+      - name: Check that the example config compiles
+        run: |
+          cp user_config.example.h user_config.h
+          pio run -e t-display-s3
 
       - name: Firmware version
         id: version
@@ -47,7 +55,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: homelab-display-${{ steps.version.outputs.fw }}-${{ github.sha }}
-          path: |
-            .pio/build/t-display-s3/firmware.bin
-            .pio/build/t-display-s3/factory.bin
+          path: dist/
           if-no-files-found: error

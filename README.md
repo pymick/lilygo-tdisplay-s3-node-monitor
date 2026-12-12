@@ -8,9 +8,11 @@ directly with a TCP connect to port 9100.
 ```
 HomelabDisplay/
   HomelabDisplay.ino     setup() / loop()
-  config.example.h       copy to config.h and edit (config.h is gitignored)
+  user_config.example.h  optional build-time defaults: copy to user_config.h (gitignored)
   platformio.ini         PlatformIO build: pinned core + libraries, board settings, OTA env
-  settings.h             defaults for everything config.h leaves out, board pins
+  settings.h             defaults for everything user_config.h leaves out, board pins
+  cfg.cpp/.h             settings in use: saved on the device (NVS), else the defaults
+  console.cpp/.h         serial console to change settings (type "help")
   net.cpp/.h             Wi-Fi, reconnect watchdog, NTP, OTA
   prometheus.cpp/.h      PromQL queries, node discovery, TCP fallback (background task)
   model.cpp/.h           per-node data shared by network task and UI
@@ -31,7 +33,7 @@ their repo:
 | Function             | GPIO |
 |----------------------|------|
 | LCD power enable     | 15 (must be HIGH, the firmware does this) |
-| Backlight            | 38 (PWM, `BACKLIGHT_LEVEL`) |
+| Backlight            | 38 (PWM, setting `backlight`) |
 | BOOT button          | 0  |
 | User button          | 14 |
 | LCD 8-bit bus        | D0-D7 = 39, 40, 41, 42, 45, 46, 47, 48; WR 8, RD 9, DC 7, CS 6, RST 5 |
@@ -46,8 +48,9 @@ is `setRotation(1)` in TFT_eSPI, 180° from LilyGO's factory orientation
 
 For about 4 s after power-on, the boot screen shows arrows that should point at
 the two buttons and the USB-C port. Pressing a button lights up its label.
-If the screen is upside down, switch `DISPLAY_ROTATION` between 1 and 3. If the button labels
-are swapped, swap `BUTTON_UPPER_PIN` and `BUTTON_LOWER_PIN`.
+If the screen is upside down, switch the `rotation` setting between 1 and 3
+(see [Settings](#settings)). The buttons follow automatically, so the upper
+button is always "previous".
 
 ## Building with PlatformIO (recommended)
 
@@ -57,7 +60,9 @@ anything in a Tools menu or edit library files. It works on Windows, macOS and L
 
 1. Install [PlatformIO](https://platformio.org/install): either the VS Code
    extension, or the command line tool (`pip install platformio`).
-2. Copy `config.example.h` to `config.h` and edit it (see [First flash](#first-flash-usb)).
+2. Optional: copy `user_config.example.h` to `user_config.h` and enter your
+   settings, so they are built in. Without it you set everything on the
+   device afterwards (see [Settings](#settings)).
 3. Connect the board by USB-C and run:
 
 ```
@@ -65,7 +70,7 @@ pio run -t upload        # build and flash; the first build downloads the toolch
 pio device monitor       # serial log
 ```
 
-Updates over Wi-Fi, with the password from `OTA_PASSWORD` in `config.h`:
+Updates over Wi-Fi, with the OTA password (setting `ota_pass`):
 
 ```
 # PowerShell
@@ -129,29 +134,87 @@ no computer reads it.
 
 1. Set up Prometheus and node_exporter first (see [Server side](#server-side)). Open
    `http://<prometheus-ip>:9090/targets` and check that every machine is **UP**.
-2. Copy `config.example.h` to `config.h` and fill in:
-   - Wi-Fi SSID and password
-   - `PROM_HOST`, `PROM_PORT` and `PROM_JOB` (they depend on your setup, see [`deploy/README.md`](deploy/README.md))
-   - `OTA_PASSWORD`
-   - `TIME_ZONE`
-   - `NODE_MAP`, using the `instance` labels exactly as the Targets page shows them.
+2. Optional: copy `user_config.example.h` to `user_config.h` and fill in your
+   settings (the next section lists them). You can also skip this and set
+   everything on the device after flashing.
 3. Open `HomelabDisplay.ino` in Arduino IDE 2 and apply the board settings above.
 4. Connect the board by USB-C, pick its COM port and click **Upload**.
    - If the upload does not start: hold **BOOT**, press and release **RST**
      (the small button on the side), release **BOOT**, then upload again.
    - When the upload has finished, press **RST**.
-5. Check the orientation arrows on the boot screen. Open the Serial Monitor at
-   115200 baud to see the log: Wi-Fi status and IP, Prometheus errors, nodes found.
+5. Open the Serial Monitor at 115200 baud. It shows the log (Wi-Fi status and
+   IP, Prometheus errors, nodes found) and accepts setting commands. If you
+   skipped step 2, set at least Wi-Fi and Prometheus now (see below).
+6. Check the orientation arrows on the boot screen.
 
-Give the display a fixed IP with a DHCP reservation on your router. You can
-also set `STATIC_IP` in `config.h`.
+Give the display a fixed IP with a DHCP reservation on your router, or use
+the `static_ip`, `gateway` and `subnet` settings.
+
+## Settings
+
+Every setting below can be changed on the device, without building or
+flashing anything. A value saved on the device wins over the build default
+(`user_config.h` if you have one, otherwise `settings.h`). Settings are stored
+in the ESP32's flash (NVS) and survive reboots and firmware updates.
+
+**On the device (serial console).** Connect by USB, open a serial monitor at
+115200 baud (Arduino IDE: Serial Monitor; PlatformIO: `pio device monitor`)
+and type commands. Changes are saved at once and applied after `reboot`.
+
+```
+help                                   list the commands
+get                                    show all settings and where they come from
+set wifi_ssid My Network
+set wifi_pass my wifi password
+set prom_host 192.168.1.20
+set prom_job node-exporter
+set nodes 192.168.1.10:9100=router,192.168.1.21:9100=pve-01
+set tz CET-1CEST,M3.5.0,M10.5.0/3
+unset prom_job                         back to the build default
+reset                                  remove all saved settings
+reboot                                 apply
+```
+
+A settings page in the browser and a Wi-Fi setup hotspot are planned; they
+will replace the serial console for everyday use.
+
+**At build time (`user_config.h`).** For people who build the firmware
+themselves: copy `user_config.example.h` to `user_config.h` and edit it.
+These values become the defaults. `user_config.h` is gitignored, so your Wi-Fi
+password never ends up in git.
+
+| Setting | In `user_config.h` | Default | Meaning |
+|---|---|---|---|
+| `wifi_ssid`, `wifi_pass` | `WIFI_SSID`, `WIFI_PASSWORD` | empty | Wi-Fi (2.4 GHz only; WPA3-only networks don't work, mixed WPA2/WPA3 does) |
+| `hostname` | `DEVICE_HOSTNAME` | `homelab-display` | network name, OTA at `<hostname>.local` |
+| `static_ip`, `gateway`, `subnet`, `dns` | `STATIC_IP`, ... | empty (DHCP) | fixed IP instead of DHCP |
+| `ota_pass` | `OTA_PASSWORD` | empty | password for updates over Wi-Fi |
+| `tz` | `TIME_ZONE` | `UTC0` | POSIX time zone string, examples in `user_config.example.h` |
+| `ntp1`, `ntp2` | `NTP_SERVER_1`, `NTP_SERVER_2` | `pool.ntp.org`, `time.cloudflare.com` | time servers |
+| `prom_host`, `prom_port` | `PROM_HOST`, `PROM_PORT` | empty, `9090` | Prometheus, see [`deploy/README.md`](deploy/README.md) |
+| `prom_job` | `PROM_JOB` | `node` | job label of node_exporter (`node-exporter` for kube-prometheus-stack) |
+| `rate_window` | `PROM_RATE_WINDOW` | `2m` | rate() window, at least 4x the scrape interval |
+| `nodes` | `NODE_MAP` | empty | friendly names and rack order: `instance=name,instance=name`, with the `instance` labels exactly as Prometheus' Targets page shows them |
+| `net_regex`, `root_mount`, `temp_chips`, `exporter_port` | `NET_DEVICE_REGEX`, `ROOT_MOUNTPOINT`, `TEMP_CHIP_REGEX`, `NODE_EXPORTER_PORT` | see `settings.h` | which interfaces, filesystem and sensors are shown; port for direct checks |
+| `warn_pct`, `crit_pct` | `WARN_PCT`, `CRIT_PCT` | `70`, `90` | amber / red for CPU, RAM, disk |
+| `temp_warn`, `temp_crit`, `temp_bar_max` | `TEMP_WARN_C`, `TEMP_CRIT_C`, `TEMP_BAR_MAX_C` | `70`, `85`, `100` | the same for temperature (°C) |
+| `rotation` | `DISPLAY_ROTATION` | `1` | 1 = USB-C on the right, 3 = on the left |
+| `backlight` | `BACKLIGHT_LEVEL` | `180` | brightness 0-255 |
+| `prompt_user`, `prompt_host` | `PROMPT_USER`, `PROMPT_HOST` | `admin`, `homelab` | the "user@host" text in the top strip |
+| `night_mode`, `night_start`, `night_end` | `NIGHT_MODE`, `NIGHT_START_HOUR`, `NIGHT_END_HOUR` | on, `23`, `6` | night animation and its hours |
+| `night_wake` | `NIGHT_WAKE_MS` | `15` (minutes) | how long the stats stay after a button press at night |
+| `night_saver` | `NIGHT_SAVER` | `0` | 0 random, 1 runner, 2 cube grid, 3 square tunnel, 4 infinite zoom |
+| `night_bl` | `NIGHT_BACKLIGHT_LEVEL` | same as `backlight` | brightness at night |
+
+Timings, colours and other internals stay build-time only (`user_config.example.h`
+lists them).
 
 ## Later updates over Wi-Fi (OTA)
 
 1. The display must be on the same network and subnet as your PC (mDNS).
 2. In Arduino IDE 2, open **Tools > Port**. Under *Network ports* it shows
    `homelab-display at 192.168.x.y`. Select it.
-3. Click **Upload** and enter `OTA_PASSWORD` when asked. The display shows a
+3. Click **Upload** and enter the OTA password (`ota_pass`) when asked. The display shows a
    progress bar and reboots into the new firmware.
 
 If the network port does not show up (Windows firewall or mDNS problems), use
@@ -176,8 +239,8 @@ ready-made setups for:
 - **Docker Compose** on one machine (`deploy/docker-compose/`)
 - **Kubernetes** with kube-prometheus-stack, via Helm or Flux
   (`deploy/kubernetes/`)
-- **A Prometheus you already run**: only `PROM_HOST`, `PROM_PORT` and
-  `PROM_JOB` need to match
+- **A Prometheus you already run**: only the settings `prom_host`,
+  `prom_port` and `prom_job` need to match
 
 ### Adding a machine
 
@@ -185,13 +248,13 @@ ready-made setups for:
 2. Add it to Prometheus. The steps for each setup are in `deploy/README.md`.
 3. Within one refresh it shows up on the display at the end of the list. No
    reflash is needed, because nodes are discovered from Prometheus' `up` metric.
-4. For a friendly name and a fixed position, add it to `NODE_MAP` in
-   `config.h` in rack order and flash again (over OTA).
+4. For a friendly name and a fixed position, add it to the `nodes` setting
+   in rack order, then `reboot`. No reflash is needed.
 
 ### Moving Prometheus
 
-Change `PROM_HOST` (and `PROM_PORT`, if it changes) in `config.h` and flash
-over OTA. Nothing else depends on where Prometheus runs.
+Change `prom_host` (and `prom_port`, if it changes), then `reboot`. Nothing
+else depends on where Prometheus runs.
 
 ## What the display does
 
@@ -200,7 +263,7 @@ over OTA. Nothing else depends on where Prometheus runs.
 | Overview (default) | Made to be read from about 1 m away. Header: "x/y up", clock. One node: large name and state, then CPU / RAM / disk / temperature as big numbers with thick bars. Two or three nodes: one card each, with the name and the four values in a row. Values turn amber or red past the thresholds. More than three nodes: pages flip every 5 s. The bottom line only appears for Wi-Fi or Prometheus trouble, or when there are pages. |
 | Detail | Large CPU %, 30 min CPU sparkline, RAM / disk / temperature bars, load 1/5/15 (and thread count), uptime, rx/tx. |
 | Alert | Takes over when a node goes down. Shows each down node and when it went down. Any button dismisses it. It comes back if another node goes down, or if a node that recovered goes down again. |
-| Night | From 23:00 to 06:00 local time: a looping animation with the clock and an up/down dot in the corner. `NIGHT_SAVER` picks it: 1 = runner (pixel cat jumping over obstacles), 2 = cube grid, 3 = square tunnel, 4 = infinite zoom, 0 = a random one each time the animation starts (never the same twice in a row). Any button shows the stats; after 15 min without a press the animation returns. Alerts still take over. Settings: `NIGHT_*` in `config.h`. Needs a valid clock. |
+| Night | From 23:00 to 06:00 local time: a looping animation with the clock and an up/down dot in the corner. The `night_saver` setting picks it: 1 = runner (pixel cat jumping over obstacles), 2 = cube grid, 3 = square tunnel, 4 = infinite zoom, 0 = a random one each time the animation starts (never the same twice in a row). Any button shows the stats; after 15 min without a press the animation returns. Alerts still take over. Settings: `night_*`. Needs a valid clock. |
 
 ### Night screen sprites
 
@@ -231,7 +294,7 @@ Colour means status only:
 - Red: above 90 %, or the node is down.
 - Grey: unknown or stale.
 
-Temperature uses 70 / 85 °C instead. All thresholds are in `config.h`.
+Temperature uses 70 / 85 °C instead. The thresholds are settings (`warn_pct`, `crit_pct`, `temp_warn`, `temp_crit`).
 
 Refresh intervals:
 
@@ -246,7 +309,7 @@ Refresh intervals:
 | Wi-Fi drops | Amber "WI-FI LOST - RECONNECTING m:ss" banner. Last values stay visible, greyed out. Retries every 15 s and reboots after 30 min without Wi-Fi (`WIFI_REBOOT_AFTER_MS`). |
 | Prometheus unreachable (2 failed polls) | Red "MONITORING OFFLINE - last update hh:mm" banner. Values are greyed out. Every 15 s each known machine gets a TCP check on port 9100, so up/down and alerts keep working. |
 | A machine goes down | `up == 0` from Prometheus, or a failed TCP check, twice in a row: red dot, row shows "down since hh:mm", alert screen. |
-| Display reboots while Prometheus is down | `NODE_MAP` machines, and machines discovered earlier (saved in flash), are still known and get TCP checks. |
+| Display reboots while Prometheus is down | Machines in the `nodes` setting, and machines discovered earlier (saved in flash), are still known and get TCP checks. |
 | No internet (NTP) | The clock is taken from Prometheus' timestamps. |
 
 ## Troubleshooting
@@ -254,10 +317,12 @@ Refresh intervals:
 | Symptom | Fix |
 |---|---|
 | Screen stays black | Board settings wrong (PSRAM must be OPI). TFT_eSPI setup not selected: the build would stop with an error. |
+| "wifi not set up" / "prometheus not set up yet" | Nothing is configured yet: set `wifi_ssid`, `wifi_pass` and `prom_host` over serial, then `reboot` (see [Settings](#settings)). |
 | Wi-Fi never connects | The ESP32-S3 has 2.4 GHz only, so make sure the 2.4 GHz band is on. WPA3-only does not work, mixed WPA2/WPA3 does. Check the serial log. |
-| "MONITORING OFFLINE" but Prometheus runs | Open `http://PROM_HOST:9090/api/v1/query?query=up` in a browser. Check the firewall on the Prometheus host. Check that `PROM_JOB` matches `job_name`. |
-| "No nodes found - check PROM_JOB" | `PROM_JOB` differs from the job label in Prometheus: `"node"` for the Docker Compose setup, `"node-exporter"` for kube-prometheus-stack. See [`deploy/README.md`](deploy/README.md#checking-the-result). |
-| A machine shows twice | The `NODE_MAP` entry differs from the `instance` label: compare with the Targets page. |
-| TEMP shows "--" | The machine exposes no sensor. This is normal for VMs and containers. Adjust `TEMP_CHIP_REGEX` if a sensor exists under another chip name. |
-| Network rates too low or 0 | The interface name doesn't match `NET_DEVICE_REGEX` (default `en.*\|eth.*\|wl.*`). Find the name with `node_network_receive_bytes_total` in Prometheus. |
-| Disk "--" | Root is not reported as `/`. In Docker, run node_exporter with `--path.rootfs=/host`, as the compose file does (kube-prometheus-stack already does this). Or set `ROOT_MOUNTPOINT`. |
+| A setting has no effect | Settings apply after `reboot`. `get` shows "(changed, reboot to apply)" until then. |
+| "MONITORING OFFLINE" but Prometheus runs | Open `http://<prom_host>:9090/api/v1/query?query=up` in a browser. Check the firewall on the Prometheus host. Check that `prom_job` matches `job_name`. |
+| "No nodes found - check prom_job" | `prom_job` differs from the job label in Prometheus: `"node"` for the Docker Compose setup, `"node-exporter"` for kube-prometheus-stack. See [`deploy/README.md`](deploy/README.md#checking-the-result). |
+| A machine shows twice | The `nodes` entry differs from the `instance` label: compare with the Targets page. |
+| TEMP shows "--" | The machine exposes no sensor. This is normal for VMs and containers. Adjust `temp_chips` if a sensor exists under another chip name. |
+| Network rates too low or 0 | The interface name doesn't match `net_regex` (default `en.*\|eth.*\|wl.*`). Find the name with `node_network_receive_bytes_total` in Prometheus. |
+| Disk "--" | Root is not reported as `/`. In Docker, run node_exporter with `--path.rootfs=/host`, as the compose file does (kube-prometheus-stack already does this). Or change `root_mount`. |

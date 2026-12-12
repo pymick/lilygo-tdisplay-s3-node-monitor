@@ -2,11 +2,11 @@
 # Works with plain Helm and with the Flux manifests in this folder
 # (see ../../README.md).
 #
-# Display settings (config.h) for this setup:
-#   PROM_HOST  "<Prometheus service IP>"  PROM_PORT 9090 (LoadBalancer) or 30090 (NodePort)
-#   PROM_JOB   "node-exporter"            the chart's job label for node_exporter
-#   PROM_RATE_WINDOW "2m"                 matches the 30 s scrape interval below
-#   NODE_MAP   { "<node IP>:9100", ... }  node_exporter runs on the host network,
+# Display settings for this setup (serial console: set <key> <value>):
+#   prom_host  <Prometheus service IP>    prom_port 9090 (LoadBalancer) or 30090 (NodePort)
+#   prom_job   node-exporter              the chart's job label for node_exporter
+#   rate_window 2m                        matches the 30 s scrape interval below
+#   nodes      <node IP>:9100=name,...    node_exporter runs on the host network,
 #                                         so the instance label is the node's IP,
 #                                         and the display's TCP fallback on port
 #                                         9100 reaches it directly.
@@ -22,19 +22,19 @@ prometheus:
     #   metallb.io/loadBalancerIPs: "192.168.1.51"   # MetalLB
     #   lbipam.cilium.io/ips: "192.168.1.51"         # Cilium
   #
-  # b) NodePort: no load balancer needed. PROM_HOST = any node's IP, PROM_PORT 30090.
+  # b) NodePort: no load balancer needed. prom_host = any node's IP, prom_port 30090.
   # service:
   #   type: NodePort
   #   nodePort: 30090
 
   prometheusSpec:
-    # PROM_RATE_WINDOW must be at least 4x this ("2m" for 30s).
+    # rate_window must be at least 4x this ("2m" for 30s).
     scrapeInterval: 30s
     evaluationInterval: 30s
 
     # Machines outside the cluster (NAS, router, Proxmox host, ...) running
     # node_exporter. They use the same job name as the in-cluster node-exporter,
-    # so the display (one PROM_JOB) shows them all together.
+    # so the display (one prom_job) shows them all together.
     # additionalScrapeConfigs:
     #   - job_name: node-exporter
     #     static_configs:

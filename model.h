@@ -14,8 +14,8 @@ enum class PromState : uint8_t { Unknown, Online, Offline };
 
 struct Node {
   char instance[64];          // Prometheus `instance` label, the node's key
-  char name[24];              // friendly name (NODE_MAP) or host part of instance
-  int16_t rackPos;            // index in NODE_MAP, -1 = auto-discovered
+  char name[24];              // friendly name (node map) or host part of instance
+  int16_t rackPos;            // index in the node map, -1 = auto-discovered
 
   NodeState state;            // confirmed state (debounced)
   uint8_t downVotes;          // consecutive failed checks
@@ -35,7 +35,7 @@ struct Node {
 };
 
 struct Model {
-  Node nodes[MAX_NODES];      // sorted: NODE_MAP order first, then by name
+  Node nodes[MAX_NODES];      // sorted: node map order first, then by name
   uint8_t count;
   PromState prom;
   uint32_t promLastOkMs;      // millis() of the last successful poll
@@ -44,7 +44,7 @@ struct Model {
 };
 
 namespace model {
-void begin();                      // create mutex, add NODE_MAP + remembered nodes
+void begin();                      // create mutex, add node map + remembered nodes
 void lock();
 void unlock();
 Model& m();                        // only while holding the lock

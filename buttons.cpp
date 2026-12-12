@@ -1,5 +1,6 @@
 #include "buttons.h"
 #include "settings.h"
+#include "cfg.h"
 
 namespace {
 
@@ -14,8 +15,8 @@ struct Key {
   uint32_t downAt;
 };
 
-Key s_upper = {BUTTON_UPPER_PIN, false, false, false, 0, 0};
-Key s_lower = {BUTTON_LOWER_PIN, false, false, false, 0, 0};
+Key s_upper = {0, false, false, false, 0, 0};   // pins set in begin(), after cfg is loaded
+Key s_lower = {0, false, false, false, 0, 0};
 
 // 0 = nothing, 1 = short press (on release), 2 = long press (while held)
 uint8_t update(Key& k, uint32_t now) {
@@ -45,8 +46,10 @@ uint8_t update(Key& k, uint32_t now) {
 namespace buttons {
 
 void begin() {
-  pinMode(BUTTON_UPPER_PIN, INPUT_PULLUP);
-  pinMode(BUTTON_LOWER_PIN, INPUT_PULLUP);
+  s_upper.pin = cfg_store::upperButtonPin();     // swapped when the board is rotated
+  s_lower.pin = cfg_store::lowerButtonPin();
+  pinMode(s_upper.pin, INPUT_PULLUP);
+  pinMode(s_lower.pin, INPUT_PULLUP);
 }
 
 Btn poll() {

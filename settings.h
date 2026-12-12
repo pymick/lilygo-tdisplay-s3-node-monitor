@@ -1,9 +1,11 @@
-// Loads config.h and fills in a default for every setting it does not define.
-// Edit config.h, not this file.
+// Build-time defaults: loads user_config.h (optional) and fills in a default for
+// every setting it does not define. Edit user_config.h, not this file.
+// Most of these can also be changed on the device without rebuilding; those
+// values live in cfg (cfg.h), which starts from the defaults below.
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "1.2.1"
+#define FW_VERSION "1.3.0"
 
 // Board pins, checked against LilyGO's T-Display-S3 pin_config.h
 // (examples/*/pin_config.h) and the pin map in their README.
@@ -12,26 +14,33 @@
 #define PIN_BUTTON_1   0    // BOOT button
 #define PIN_BUTTON_2   14   // second user button
 
-// Colour helper for config.h: 8-bit r, g, b -> RGB565
+// Colour helper for user_config.h: 8-bit r, g, b -> RGB565
 #define RGB565(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
 
-// One entry of NODE_MAP in config.h
+// One entry of NODE_MAP in user_config.h
 struct NodeAlias {
   const char* instance;  // Prometheus `instance` label ("ip:port" or "ip")
   const char* name;      // friendly name shown on screen
 };
 
-#if __has_include("config.h")
-  #include "config.h"
+// user_config.h is optional. Without it, the firmware is the generic build:
+// everything is set on the device.
+#if __has_include("user_config.h")
+  #include "user_config.h"
 #else
-  #error "config.h not found: copy config.example.h to config.h and edit it."
-#endif
-
-#if !defined(WIFI_SSID) || !defined(WIFI_PASSWORD) || !defined(PROM_HOST)
-  #error "config.h must define WIFI_SSID, WIFI_PASSWORD and PROM_HOST."
+  static const NodeAlias NODE_MAP[] = {{nullptr, nullptr}};
 #endif
 
 // ---- defaults ---------------------------------------------------------------
+#ifndef WIFI_SSID
+  #define WIFI_SSID ""             // empty: no Wi-Fi until it is set up
+#endif
+#ifndef WIFI_PASSWORD
+  #define WIFI_PASSWORD ""
+#endif
+#ifndef PROM_HOST
+  #define PROM_HOST ""             // empty: Prometheus not configured yet
+#endif
 #ifndef DEVICE_HOSTNAME
   #define DEVICE_HOSTNAME "homelab-display"
 #endif

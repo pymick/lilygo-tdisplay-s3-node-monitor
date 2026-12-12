@@ -3,10 +3,13 @@
 //  LilyGO T-Display-S3 (ESP32-S3, 1.9" ST7789 320x170, 8-bit parallel)
 //
 //  Pulls node_exporter metrics from Prometheus and shows them on the LCD.
-//  Configuration: copy config.example.h to config.h and edit it.
+//  Configuration: on the device (serial console, "help"), or build-time
+//  defaults in user_config.h (copy user_config.example.h).
 //
 //  Structure
-//    settings.h      config.h + defaults, board pins
+//    settings.h      user_config.h + defaults, board pins
+//    cfg.*           runtime settings (NVS, else settings.h defaults)
+//    console.*       serial commands to change the settings
 //    net.*           Wi-Fi (auto-reconnect), NTP, ArduinoOTA
 //    prometheus.*    PromQL queries, node discovery, TCP fallback (own task, core 0)
 //    model.*         per-node data shared between the task and the UI
@@ -18,6 +21,8 @@
 // =============================================================================
 #include <esp_arduino_version.h>
 #include "settings.h"
+#include "cfg.h"
+#include "console.h"
 #include "model.h"
 #include "net.h"
 #include "prometheus.h"
@@ -37,6 +42,7 @@ void setup() {
 #endif
   LOGF("\n[boot] homelab display v%s\n", FW_VERSION);
 
+  cfg_store::begin();   // settings: saved on the device, else build defaults
   model::begin();
   ui::begin();          // shows the boot / orientation screen
   buttons::begin();
@@ -46,6 +52,7 @@ void setup() {
 
 void loop() {
   net::loop();                  // reconnect watchdog, OTA
+  console::loop();              // settings commands over serial
   ui::handle(buttons::poll());  // button events
   ui::loop();                   // redraw if needed
   delay(5);                     // ~200 polls/s, leaves time for other tasks

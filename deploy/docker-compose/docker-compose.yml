@@ -3,8 +3,8 @@
 #
 #   docker compose up -d
 #
-# Display settings (config.h) for this setup:
-#   PROM_HOST  "<IP of this machine>"   PROM_PORT 9090   PROM_JOB "node"
+# Display settings for this setup (serial console: set <key> <value>):
+#   prom_host <IP of this machine>   prom_port 9090   prom_job node
 #
 # Image versions are pinned on purpose. To upgrade, change the tag and run
 # `docker compose pull && docker compose up -d`.

@@ -4,11 +4,11 @@ The display needs nothing special on the server. Any Prometheus works if:
 
 1. **node_exporter runs on every machine** you want on the display (port 9100).
 2. **Prometheus scrapes them all in one job.** The job's name goes into
-   `PROM_JOB` in `config.h`.
+   the display setting `prom_job`.
 3. **The display can reach Prometheus' HTTP API** from your LAN
-   (`http://PROM_HOST:PROM_PORT/api/v1/query`). No login or HTTPS is
+   (`http://prom_host:prom_port/api/v1/query`). No login or HTTPS is
    supported yet.
-4. **The scrape interval is at most a quarter of `PROM_RATE_WINDOW`.**
+4. **The scrape interval is at most a quarter of `rate_window`.**
    For example, use `"2m"` for a 30 s interval or `"1m"` for 15 s.
 
 Optional, but recommended: the display should be able to reach each machine
@@ -17,15 +17,15 @@ up/down status and alerts working.
 
 Pick the setup that matches yours:
 
-| Setup | Folder | `PROM_JOB` | `PROM_HOST` / `PROM_PORT` |
+| Setup | Folder | `prom_job` | `prom_host` / `prom_port` |
 |---|---|---|---|
-| A. Docker Compose on one machine | [`docker-compose/`](docker-compose/) | `"node"` | that machine's IP, `9090` |
-| B. Kubernetes (kube-prometheus-stack) | [`kubernetes/`](kubernetes/kube-prometheus-stack/) | `"node-exporter"` | LoadBalancer IP and `9090`, or a node IP and `30090` |
+| A. Docker Compose on one machine | [`docker-compose/`](docker-compose/) | `node` | that machine's IP, `9090` |
+| B. Kubernetes (kube-prometheus-stack) | [`kubernetes/`](kubernetes/kube-prometheus-stack/) | `node-exporter` | LoadBalancer IP and `9090`, or a node IP and `30090` |
 | C. Prometheus you already run | (none, see below) | your job's `job_name` | your Prometheus |
 
-After setting it up, open `http://PROM_HOST:PROM_PORT/targets` and check
+After setting it up, open `http://prom_host:prom_port/targets` and check
 that every machine is **UP**. The `instance` values shown there are what
-`NODE_MAP` in `config.h` uses.
+the display setting `nodes` uses.
 
 ---
 
@@ -76,7 +76,7 @@ reconcile.
 
 **Already running kube-prometheus-stack?** You don't need to change anything
 except making Prometheus reachable from the LAN (LoadBalancer or NodePort,
-see `values.yaml`). Then set `PROM_JOB "node-exporter"`.
+see `values.yaml`). Then set `prom_job` to `node-exporter`.
 
 **Machines outside the cluster** (NAS, router, a Proxmox host): run
 node_exporter on them and add them with `additionalScrapeConfigs` under the
@@ -84,7 +84,7 @@ same job name `node-exporter`. There is a commented example in `values.yaml`.
 
 ## C. Prometheus you already run
 
-Point the display at it: set `PROM_HOST`, `PROM_PORT`, and set `PROM_JOB`
+Point the display at it: set `prom_host`, `prom_port`, and set `prom_job`
 to the `job_name` that scrapes node_exporter. If your machines are spread
 over several jobs, add one job that lists them all, or relabel them to a
 common `job` label.
@@ -94,9 +94,9 @@ common `job` label.
 All of these should return one result per machine:
 
 ```
-http://PROM_HOST:PROM_PORT/api/v1/query?query=up{job="PROM_JOB"}
-http://PROM_HOST:PROM_PORT/api/v1/query?query=node_load1{job="PROM_JOB"}
+http://prom_host:prom_port/api/v1/query?query=up{job="prom_job"}
+http://prom_host:prom_port/api/v1/query?query=node_load1{job="prom_job"}
 ```
 
-If the display shows "No nodes found - check PROM_JOB", the first query
+If the display shows "no nodes found - check prom_job", the first query
 returns nothing.

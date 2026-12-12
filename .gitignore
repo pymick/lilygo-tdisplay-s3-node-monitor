@@ -1,4 +1,6 @@
 # Wi-Fi credentials, OTA password and IPs
+user_config.h
+# its old name, before v1.3
 config.h
 
 # Arduino / PlatformIO build output
@@ -6,7 +8,7 @@ build/
 .pio/
 .vscode/
 
-# Screen simulator: the binary embeds config.h (SSID, IPs), renders are large
+# Screen simulator: the binary embeds user_config.h (SSID, IPs), renders are large
 # and regenerable (pick a few for docs/ instead)
 tools/screensim/screensim.exe
 tools/screensim/build.log

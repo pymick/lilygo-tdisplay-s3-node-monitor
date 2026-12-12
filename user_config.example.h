@@ -1,11 +1,17 @@
 // =============================================================================
-//  Homelab status display - configuration
+//  Homelab status display - build-time defaults (optional)
 //
-//  Copy this file to "config.h" (same folder) and edit it. config.h is listed
-//  in .gitignore so your Wi-Fi password never ends up in git.
+//  Only needed if you build the firmware yourself and want your settings
+//  baked in. Copy this file to "user_config.h" (same folder) and edit it.
+//  user_config.h is listed in .gitignore so your Wi-Fi password never ends
+//  up in git.
 //
-//  Anything you delete from config.h falls back to the default in settings.h,
-//  so after a firmware update an older config.h keeps working.
+//  Most settings can also be changed on the device without rebuilding, via
+//  the serial console (type "help"). A value saved on the device wins over
+//  the one in this file; "unset <key>" goes back to this file's value.
+//
+//  Anything you delete from user_config.h falls back to the default in
+//  settings.h, so after a firmware update an older user_config.h keeps working.
 // =============================================================================
 #pragma once
 
@@ -116,9 +122,10 @@ static const NodeAlias NODE_MAP[] = {
 // Rotation 3 = LilyGO's factory orientation, USB-C port on the LEFT.
 #define DISPLAY_ROTATION   1
 
-// Buttons as mounted with USB-C on the right: GPIO14 is the upper button,
-// GPIO0 (BOOT) the lower one. Upper = previous node, lower = next node,
-// long press on either = back to the overview. Swap if you rotate the board.
+// Buttons as mounted with USB-C on the right (rotation 1): GPIO14 is the
+// upper button, GPIO0 (BOOT) the lower one. Upper = previous node, lower =
+// next node, long press on either = back to the overview. With rotation 3
+// the two are swapped automatically, so leave these as they are.
 #define BUTTON_UPPER_PIN   14
 #define BUTTON_LOWER_PIN   0
 #define LONG_PRESS_MS      700

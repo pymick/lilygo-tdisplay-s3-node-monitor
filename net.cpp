@@ -2,6 +2,7 @@
 #include <WiFi.h>
 #include <ArduinoOTA.h>
 #include "settings.h"
+#include "cfg.h"
 #include "prometheus.h"
 #include "ui.h"
 
@@ -15,15 +16,16 @@ uint32_t s_lostAt = 0;        // millis() when the connection was lost (or boot)
 uint32_t s_lastAttempt = 0;
 
 void startWifi() {
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  if (!cfg.wifiSsid[0]) return;                    // not set up yet
+  WiFi.begin(cfg.wifiSsid, cfg.wifiPass);
 }
 
 // (Re)start the OTA listener. Restarted after every reconnect because mDNS
 // stops answering when the interface goes down.
 void startOta() {
   if (s_otaStarted) ArduinoOTA.end();
-  ArduinoOTA.setHostname(DEVICE_HOSTNAME);
-  if (strlen(OTA_PASSWORD) > 0) ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.setHostname(cfg.hostname);
+  if (cfg.otaPass[0]) ArduinoOTA.setPassword(cfg.otaPass);
 
   ArduinoOTA
       .onStart([]() {
@@ -57,7 +59,8 @@ void onConnected() {
   if (!s_everConnected) {
     s_everConnected = true;
     // Clock: NTP if the internet is reachable; Prometheus' timestamps otherwise
-    configTzTime(TIME_ZONE, NTP_SERVER_1, NTP_SERVER_2);
+    // (the core keeps these pointers; cfg never changes while running)
+    configTzTime(cfg.tz, cfg.ntp1, cfg.ntp2[0] ? cfg.ntp2 : nullptr);
   }
   startOta();
   prom::requestRefresh();          // fetch fresh data right away
@@ -70,7 +73,7 @@ namespace net {
 void begin() {
   WiFi.persistent(false);                          // don't wear flash with credentials
   WiFi.mode(WIFI_MODE_NULL);
-  WiFi.setHostname(DEVICE_HOSTNAME);               // must be set before STA starts (core 2.0.x)
+  WiFi.setHostname(cfg.hostname);                  // must be set before STA starts (core 2.0.x)
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);                            // USB powered: favour low latency
   WiFi.setAutoReconnect(true);
@@ -79,20 +82,19 @@ void begin() {
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
 
-#if defined(STATIC_IP) && defined(STATIC_GATEWAY) && defined(STATIC_SUBNET)
+  // Static IP only if address, gateway and subnet are all valid; else DHCP
   IPAddress ip, gw, sn, dns;
-  ip.fromString(STATIC_IP);
-  gw.fromString(STATIC_GATEWAY);
-  sn.fromString(STATIC_SUBNET);
-  #ifdef STATIC_DNS
-  dns.fromString(STATIC_DNS);
-  #else
-  dns = gw;
-  #endif
-  WiFi.config(ip, gw, sn, dns);
-#endif
+  if (cfg.staticIp[0] && ip.fromString(cfg.staticIp) && gw.fromString(cfg.gateway) &&
+      sn.fromString(cfg.subnet)) {
+    if (!dns.fromString(cfg.dns)) dns = gw;
+    WiFi.config(ip, gw, sn, dns);
+    LOGF("[wifi] static ip %s\n", cfg.staticIp);
+  } else if (cfg.staticIp[0]) {
+    LOGF("[wifi] static_ip needs gateway and subnet too, using DHCP\n");
+  }
 
-  LOGF("[wifi] connecting to \"%s\" as %s\n", WIFI_SSID, DEVICE_HOSTNAME);
+  if (cfg.wifiSsid[0]) LOGF("[wifi] connecting to \"%s\" as %s\n", cfg.wifiSsid, cfg.hostname);
+  else LOGF("[wifi] not set up: set wifi_ssid / wifi_pass over serial (type help)\n");
   startWifi();
   s_lostAt = s_lastAttempt = millis();
 }
@@ -114,6 +116,7 @@ void loop() {
     ArduinoOTA.handle();
     return;
   }
+  if (!cfg.wifiSsid[0]) return;                    // not set up: nothing to retry
 
   // Watchdog on top of the driver's auto-reconnect: restart the attempt
   // periodically, and reboot as a last resort if Wi-Fi stays gone.

@@ -2,6 +2,7 @@
 #include <TFT_eSPI.h>
 #include <WiFi.h>
 #include "settings.h"
+#include "cfg.h"
 #include "model.h"
 #include "net.h"
 #include "night_sprites.h"   // generated from sprites/*.png by tools/sprites/convert.ps1
@@ -400,7 +401,8 @@ void drawTop(const char* path, const char* right, uint16_t dotCol) {
   glass(2, 1, W - 4, TOP_H - 1, 9);
 
   fMono();
-  const char* const user = PROMPT_USER "@" PROMPT_HOST;
+  char user[34];
+  snprintf(user, sizeof(user), "%s@%s", cfg.promptUser, cfg.promptHost);
   char p[24];
   fit(p, sizeof(p), path, 120);
   const int pw = spr.textWidth(user) + spr.textWidth(" ~ ") + spr.textWidth(p) + 14;
@@ -439,7 +441,8 @@ bool drawTrouble(const Model& m) {
       const unsigned long s = net::disconnectedForMs() / 1000;
       snprintf(b, sizeof(b), "wifi lost - reconnecting %lu:%02lu", s / 60, s % 60);
     } else {
-      snprintf(b, sizeof(b), "connecting to wifi \"%s\"", WIFI_SSID);
+      if (cfg.wifiSsid[0]) snprintf(b, sizeof(b), "connecting to wifi \"%s\"", cfg.wifiSsid);
+      else strlcpy(b, "wifi not set up - serial: help", sizeof(b));
     }
     col = COLOR_WARN;
   } else if (m.prom == PromState::Offline) {
@@ -499,12 +502,12 @@ struct Metric {
 };
 
 void metricsOf(const Node& n, bool stale, Metric out[4]) {
-  const float tBar = isnan(n.temp) ? NAN : n.temp * 100.0f / TEMP_BAR_MAX_C;
-  out[0] = {"cpu", n.cpu, n.cpu, levelColor(n.cpu, WARN_PCT, CRIT_PCT), valueColor(n.cpu, WARN_PCT, CRIT_PCT, stale), false};
-  out[1] = {"ram", n.mem, n.mem, levelColor(n.mem, WARN_PCT, CRIT_PCT), valueColor(n.mem, WARN_PCT, CRIT_PCT, stale), false};
-  out[2] = {"dsk", n.disk, n.disk, levelColor(n.disk, WARN_PCT, CRIT_PCT), valueColor(n.disk, WARN_PCT, CRIT_PCT, stale), false};
-  out[3] = {"tmp", n.temp, tBar, levelColor(n.temp, TEMP_WARN_C, TEMP_CRIT_C),
-            valueColor(n.temp, TEMP_WARN_C, TEMP_CRIT_C, stale), true};
+  const float tBar = isnan(n.temp) ? NAN : n.temp * 100.0f / cfg.tempBarMaxC;
+  out[0] = {"cpu", n.cpu, n.cpu, levelColor(n.cpu, cfg.warnPct, cfg.critPct), valueColor(n.cpu, cfg.warnPct, cfg.critPct, stale), false};
+  out[1] = {"ram", n.mem, n.mem, levelColor(n.mem, cfg.warnPct, cfg.critPct), valueColor(n.mem, cfg.warnPct, cfg.critPct, stale), false};
+  out[2] = {"dsk", n.disk, n.disk, levelColor(n.disk, cfg.warnPct, cfg.critPct), valueColor(n.disk, cfg.warnPct, cfg.critPct, stale), false};
+  out[3] = {"tmp", n.temp, tBar, levelColor(n.temp, cfg.tempWarnC, cfg.tempCritC),
+            valueColor(n.temp, cfg.tempWarnC, cfg.tempCritC, stale), true};
   if (stale)
     for (int k = 0; k < 4; k++) out[k].col = STALE;
 }
@@ -656,10 +659,22 @@ void drawOverview(const Model& m, uint32_t now) {
   if (m.count == 0) {
     glass(4, MAIN_Y + 20, W - 8, 70, 10);
     fMono();
-    text(m.prom == PromState::Online ? "$ query up{job=\"" PROM_JOB "\"}" : "$ connect prometheus", 16,
-         MAIN_Y + 36, COLOR_MUTED);
-    text(m.prom == PromState::Online ? "no nodes found - check PROM_JOB" : "waiting for prometheus...", 16,
-         MAIN_Y + 52, COLOR_TEXT);
+    char q[96];
+    const char* l1;
+    const char* l2;
+    if (!cfg.promHost[0]) {                      // generic build, not set up yet
+      l1 = "$ set prom_host <ip>";
+      l2 = "prometheus not set up yet";
+    } else if (m.prom == PromState::Online) {
+      snprintf(q, sizeof(q), "$ query up{job=\"%s\"}", cfg.promJob);
+      l1 = q;
+      l2 = "no nodes found - check prom_job";
+    } else {
+      l1 = "$ connect prometheus";
+      l2 = "waiting for prometheus...";
+    }
+    text(l1, 16, MAIN_Y + 36, COLOR_MUTED);
+    text(l2, 16, MAIN_Y + 52, COLOR_TEXT);
   } else if (m.count == 1) {
     glancePanel(m.nodes[0], m, MAIN_Y, y1, now);
   } else {
@@ -707,7 +722,7 @@ void blockSpark(const Node& n, int x, int y, int w, int h, bool stale) {
     int lvl = (int)ceilf(v * 8 / 100.0f);
     if (lvl < 1) lvl = 1;
     const int bh = lvl * h / 8;
-    spr.fillRect(cx, base - bh, pitch - 1, bh, stale ? STALE : levelColor(v, WARN_PCT, CRIT_PCT));
+    spr.fillRect(cx, base - bh, pitch - 1, bh, stale ? STALE : levelColor(v, cfg.warnPct, cfg.critPct));
   }
   if (!any) text("no history yet", x + w / 2, y + h / 2 - 4, COLOR_MUTED, TC_DATUM);
 }
@@ -758,7 +773,7 @@ void nodePanel(const Node& n, const Model& m, uint32_t now) {
     if (isnan(n.cpu)) strlcpy(b, "--", sizeof(b));
     else snprintf(b, sizeof(b), "%d%%", (int)lroundf(n.cpu));
     fBig();
-    text(b, lx, sy + 11, stale ? COLOR_MUTED : levelColor(n.cpu, WARN_PCT, CRIT_PCT));
+    text(b, lx, sy + 11, stale ? COLOR_MUTED : levelColor(n.cpu, cfg.warnPct, cfg.critPct));
   }
   fMono();
   const int spX = 96, spW = rx - spX;
@@ -774,11 +789,11 @@ void nodePanel(const Node& n, const Model& m, uint32_t now) {
     downStr(b, sizeof(b), n, now, false);
     text(b, lx, ry, COLOR_CRIT);
   } else {
-    detailBar(lx, ry, "ram", n.mem, n.mem, levelColor(n.mem, WARN_PCT, CRIT_PCT), stale, false);
+    detailBar(lx, ry, "ram", n.mem, n.mem, levelColor(n.mem, cfg.warnPct, cfg.critPct), stale, false);
   }
-  detailBar(lx, ry + 11, "dsk", n.disk, n.disk, levelColor(n.disk, WARN_PCT, CRIT_PCT), stale, false);
-  detailBar(lx, ry + 22, "tmp", n.temp, n.temp * 100.0f / TEMP_BAR_MAX_C,
-            levelColor(n.temp, TEMP_WARN_C, TEMP_CRIT_C), stale, true);
+  detailBar(lx, ry + 11, "dsk", n.disk, n.disk, levelColor(n.disk, cfg.warnPct, cfg.critPct), stale, false);
+  detailBar(lx, ry + 22, "tmp", n.temp, n.temp * 100.0f / cfg.tempBarMaxC,
+            levelColor(n.temp, cfg.tempWarnC, cfg.tempCritC), stale, true);
 
   const int cx = 196;
   text("ld", cx, ry, COLOR_MUTED);
@@ -943,55 +958,56 @@ void drawBoot(uint32_t now) {
   x = textAt("wifi ", x, ty, COLOR_TEXT);
   if (net::connected()) text(WiFi.localIP().toString().c_str(), x + CW, ty, COLOR_OK);
   else text("connecting...", x + CW, ty, COLOR_WARN);
-  snprintf(b, sizeof(b), "  ssid  %s", WIFI_SSID);
+  snprintf(b, sizeof(b), "  ssid  %s", cfg.wifiSsid[0] ? cfg.wifiSsid : "not set");
   text(b, 8, ty + 10, COLOR_MUTED);
   x = textAt("$ ", 8, ty + 22, COLOR_OK);
   x = textAt("prom ", x, ty + 22, COLOR_TEXT);
-  snprintf(b, sizeof(b), "%s:%d", PROM_HOST, PROM_PORT);
+  if (cfg.promHost[0]) snprintf(b, sizeof(b), "%s:%d", cfg.promHost, cfg.promPort);
+  else strlcpy(b, "not set", sizeof(b));
   text(b, x + CW, ty + 22, COLOR_MUTED);
   x = textAt("$ ", 8, ty + 32, COLOR_OK);
   x = textAt("ota  ", x, ty + 32, COLOR_TEXT);
-  text(DEVICE_HOSTNAME ".local", x + CW, ty + 32, COLOR_MUTED);
+  snprintf(b, sizeof(b), "%s.local", cfg.hostname);
+  text(b, x + CW, ty + 32, COLOR_MUTED);
 
   dashes(8, 230, ty + 44);
   text("# arrows should point at the buttons", 8, ty + 50, COLOR_MUTED);
   text("# and usb-c. upside down? flip", 8, ty + 60, COLOR_MUTED);
-  text("# DISPLAY_ROTATION (1 <-> 3)", 8, ty + 70, COLOR_MUTED);
+  text("# setting rotation (1 <-> 3)", 8, ty + 70, COLOR_MUTED);
   cursor(8 + 24 * CW, now);
 
-  snprintf(b, sizeof(b), "prev  GPIO%d", BUTTON_UPPER_PIN);
+  snprintf(b, sizeof(b), "prev  GPIO%d", cfg_store::upperButtonPin());
   edgeLabel(b, 8, s_bootKey == 1);
   edgeLabel("USB-C", H / 2, false);
-  snprintf(b, sizeof(b), "next  GPIO%d", BUTTON_LOWER_PIN);
+  snprintf(b, sizeof(b), "next  GPIO%d", cfg_store::lowerButtonPin());
   edgeLabel(b, H - 9, s_bootKey == 2);
 }
 
 // ------------------------------------------------------------------ night ----
 
-// From NIGHT_START_HOUR to NIGHT_END_HOUR (local time) a looping animation
-// replaces the stats. A button press shows the stats for NIGHT_WAKE_MS.
-// NIGHT_SAVER picks the animation; 0 = a random one each time it starts.
+// From night_start to night_end (local time) a looping animation
+// replaces the stats. A button press shows the stats for night_wake minutes.
+// night_saver picks the animation; 0 = a random one each time it starts.
 //   1  runner         sprites from sprites/*.png (night_sprites.h)
 //   2  cube grid      night_savers.h, ports of nightsavers/*.html
 //   3  square tunnel
 //   4  infinite zoom
 
 const uint8_t NIGHT_SAVER_COUNT = 4;
-static_assert(NIGHT_SAVER >= 0 && NIGHT_SAVER <= NIGHT_SAVER_COUNT, "NIGHT_SAVER must be 0..4");
 
 bool nightHours() {
-  if (!NIGHT_MODE || NIGHT_START_HOUR == NIGHT_END_HOUR || !model::timeValid()) return false;
+  if (!cfg.nightMode || cfg.nightStart == cfg.nightEnd || !model::timeValid()) return false;
   const time_t t = time(nullptr);
   struct tm tm;
   localtime_r(&t, &tm);
   const int h = tm.tm_hour;
-  if (NIGHT_START_HOUR > NIGHT_END_HOUR) return h >= NIGHT_START_HOUR || h < NIGHT_END_HOUR;   // over midnight
-  return h >= NIGHT_START_HOUR && h < NIGHT_END_HOUR;
+  if (cfg.nightStart > cfg.nightEnd) return h >= cfg.nightStart || h < cfg.nightEnd;   // over midnight
+  return h >= cfg.nightStart && h < cfg.nightEnd;
 }
 
-// Night hours and no button press within NIGHT_WAKE_MS (alerts are checked in render)
+// Night hours and no button press within night_wake minutes (alerts are checked in render)
 bool nightAnim(uint32_t now) {
-  return nightHours() && (s_lastPress == 0 || now - s_lastPress >= NIGHT_WAKE_MS);
+  return nightHours() && (s_lastPress == 0 || now - s_lastPress >= cfg.nightWakeMin * 60000UL);
 }
 
 void drawSprite(const Sprite& s, int x, int y, int sc) {
@@ -1113,8 +1129,8 @@ void drawGraySaver(uint32_t now) {
 void nightStart(uint32_t now) {
   s_saverT0 = now;
   s_saverSeed = (uint32_t)random(0x7FFFFFFF) | 1;
-  if (NIGHT_SAVER >= 1) {
-    s_saver = NIGHT_SAVER;
+  if (cfg.nightSaver >= 1) {
+    s_saver = cfg.nightSaver;
   } else {                                         // random, but never the same one twice in a row
     uint8_t k;
     do k = (uint8_t)(1 + random(NIGHT_SAVER_COUNT));
@@ -1191,7 +1207,7 @@ void render(uint32_t now) {
     } else {
       drawOverview(m, now);
     }
-    setBacklight(night ? NIGHT_BACKLIGHT_LEVEL : BACKLIGHT_LEVEL);
+    setBacklight(night ? cfg.nightBacklight : cfg.backlight);
     s_nightOn = night;
   }
   spr.pushSprite(0, 0);                          // whole frame in one go
@@ -1213,13 +1229,13 @@ void begin() {
     for (int j = 0; j < (LCD_INIT[i].len & 0x7F); j++) tft.writedata(LCD_INIT[i].data[j]);
     if (LCD_INIT[i].len & 0x80) delay(120);
   }
-  tft.setRotation(DISPLAY_ROTATION);
+  tft.setRotation(cfg.rotation);
   tft.fillScreen(TFT_BLACK);
 
   // Backlight via PWM (TFT_eSPI only switches it on)
   ledcSetup(0, 10000, 8);
   ledcAttachPin(PIN_LCD_BL, 0);
-  setBacklight(BACKLIGHT_LEVEL);
+  setBacklight(cfg.backlight);
 
   spr.setAttribute(PSRAM_ENABLE, true);          // 320x170x2 = 106 KB frame buffer in PSRAM
   spr.setColorDepth(16);
@@ -1257,7 +1273,7 @@ void handle(Btn e) {
   ModelLock lock;
   Model& m = model::m();
   const bool wasNight = !model::anyUnackedDown() && nightAnim(now);
-  s_lastPress = now;                             // stats stay up for NIGHT_WAKE_MS
+  s_lastPress = now;                             // stats stay up for night_wake minutes
   if (model::anyUnackedDown()) {                 // any press dismisses the alert
     model::ackAllDown();
     return;

@@ -1,5 +1,5 @@
 // Screen simulator: renders the real ui.cpp (with the real model.cpp and your
-// config.h) on the desktop and saves every screen as a PNG in ./out.
+// user_config.h) on the desktop and saves every screen as a PNG in ./out.
 // Run build.ps1 to compile and run it. The demo data is made up below.
 #include "../../ui.cpp"   // same translation unit, so the scenarios can set the screen state
 
@@ -150,10 +150,10 @@ void setDown(const char* inst, uint32_t minutesAgo, bool acked) {
   n.metricsMs = n.firstDownMs - 5000;
 }
 
-// Your NODE_MAP plus made-up machines
+// Your node map plus made-up machines
 void demoLab() {
   resetModel();
-  for (size_t i = 0; i < sizeof(NODE_MAP) / sizeof(NODE_MAP[0]); i++) add(NODE_MAP[i].instance, nullptr);
+  for (int i = 0; i < cfg.nodeMapCount; i++) add(cfg.nodeMap[i].instance, nullptr);
   add("192.168.20.11:9100", "nas");
   add("192.168.20.12:9100", "proxmox-1");
   add("192.168.20.13:9100", "proxmox-2");
@@ -171,10 +171,10 @@ void demoLab() {
   setUp("192.168.20.15:9100", 12, 30, 67, 45, 0.4f, 2, 6.0f, 0, 5.2e5f, 8, 11);
 }
 
-// Only what is in your config.h, as it looks right after Prometheus answered
+// Only what is in your user_config.h, as it looks right after Prometheus answered
 void demoYourConfig() {
   resetModel();
-  for (size_t i = 0; i < sizeof(NODE_MAP) / sizeof(NODE_MAP[0]); i++) add(NODE_MAP[i].instance, nullptr);
+  for (int i = 0; i < cfg.nodeMapCount; i++) add(cfg.nodeMap[i].instance, nullptr);
   Model& m = model::m();
   for (int i = 0; i < m.count; i++)
     setUp(m.nodes[i].instance, 23, 48, 61, 52, 0.84f, 4, 12.3f, 1.2e6f, 3.4e5f, 12, 1 + i);
@@ -212,6 +212,7 @@ int main(int argc, char** argv) {
   t.tm_year = 2026 - 1900; t.tm_mon = 11; t.tm_mday = 10; t.tm_hour = 14; t.tm_min = 37;
   g_simEpoch = _mkgmtime(&t);
 
+  cfg_store::begin();   // no flash here: the build defaults from user_config.h
   model::begin();
   ui::begin();
   TFT_eSprite::onPush = savePng;

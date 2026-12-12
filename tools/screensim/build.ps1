@@ -16,7 +16,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $ErrorActionPreference = "Continue"   # compiler warnings go to stderr
 & $Cxx -std=c++17 -O1 -Wall -Wno-unused-function -Wno-unused-variable `
   -I "$here\shim" -I $sketch -I $TftLib `
-  "$here\sim.cpp" "$sketch\model.cpp" -o "$here\screensim.exe" 2>&1 |
+  "$here\sim.cpp" "$sketch\model.cpp" "$sketch\cfg.cpp" -o "$here\screensim.exe" 2>&1 |
   ForEach-Object { "$_" } | Tee-Object -FilePath $log
 $rc = $LASTEXITCODE
 $ErrorActionPreference = "Stop"

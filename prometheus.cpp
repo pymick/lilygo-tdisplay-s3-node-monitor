@@ -6,16 +6,16 @@
 //  fetched with a single request per metric, so the number of requests does
 //  not grow with the number of machines.
 //
-//  Placeholders, filled in from config.h when the firmware starts:
-//    $JOB    PROM_JOB             job label of the node_exporter scrape job
-//    $WIN    PROM_RATE_WINDOW     rate() window, >= 4x the scrape interval
-//    $NET    NET_DEVICE_REGEX     interfaces counted for rx/tx
-//    $ROOT   ROOT_MOUNTPOINT      filesystem shown as "disk"
-//    $CHIPS  TEMP_CHIP_REGEX      hwmon chips that are the CPU temperature
+//  Placeholders, filled in from the settings (cfg) when the firmware starts:
+//    $JOB    prom_job             job label of the node_exporter scrape job
+//    $WIN    rate_window          rate() window, >= 4x the scrape interval
+//    $NET    net_regex            interfaces counted for rx/tx
+//    $ROOT   root_mount           filesystem shown as "disk"
+//    $CHIPS  temp_chips           hwmon chips that are the CPU temperature
 //
 //  Adding a machine: install node_exporter on it and add it to the `node`
 //  job in prometheus.yml. It shows up on the display within one refresh. Add
-//  it to NODE_MAP in config.h for a friendly name and a fixed position.
+//  it to the `nodes` setting for a friendly name and a fixed position.
 //
 //  Paste any of these queries (with the placeholders replaced) into the
 //  Prometheus web UI (http://<prometheus>:9090/graph) to see what the display
@@ -28,6 +28,7 @@
 #include <sys/time.h>
 #include <esp_heap_caps.h>
 #include "settings.h"
+#include "cfg.h"
 #include "model.h"
 #include "net.h"
 
@@ -136,11 +137,11 @@ enum class QResult { Ok, Unreachable, BadQuery };
 
 String expand(const char* tmpl) {
   String s(tmpl);
-  s.replace("$JOB", PROM_JOB);
-  s.replace("$WIN", PROM_RATE_WINDOW);
-  s.replace("$NET", NET_DEVICE_REGEX);
-  s.replace("$ROOT", ROOT_MOUNTPOINT);
-  s.replace("$CHIPS", TEMP_CHIP_REGEX);
+  s.replace("$JOB", cfg.promJob);
+  s.replace("$WIN", cfg.rateWindow);
+  s.replace("$NET", cfg.netRegex);
+  s.replace("$ROOT", cfg.rootMount);
+  s.replace("$CHIPS", cfg.tempChips);
   return s;
 }
 
@@ -189,7 +190,7 @@ QResult getJson(const String& path, JsonDocument& filter, JsonDocument& doc) {
   http.setTimeout(HTTP_TIMEOUT_MS);
   http.useHTTP10(true);       // no chunked encoding -> the body can be streamed into ArduinoJson
   http.setReuse(false);
-  if (!http.begin(client, PROM_HOST, PROM_PORT, path)) return QResult::Unreachable;
+  if (!http.begin(client, cfg.promHost, cfg.promPort, path)) return QResult::Unreachable;
 
   const int code = http.GET();
   if (code <= 0) {
@@ -304,7 +305,7 @@ void instantCycle() {
     }
 
     // Auto-discovered machines that were removed from prometheus.yml are
-    // forgotten after a while. NODE_MAP machines stay (TCP-checked instead).
+    // forgotten after a while. Node map machines stay (TCP-checked instead).
     for (int i = m.count - 1; i >= 0; i--) {
       Node& n = m.nodes[i];
       if (n.promCovered) continue;
@@ -406,7 +407,7 @@ bool tcpProbe(const char* instance) {
   char host[64];
   strlcpy(host, instance, sizeof(host));
   if (host[0] == '[') return false;           // IPv6 literals: not supported here
-  uint16_t port = NODE_EXPORTER_PORT;
+  uint16_t port = cfg.exporterPort;
   char* colon = strrchr(host, ':');
   if (colon) {
     port = (uint16_t)atoi(colon + 1);
@@ -453,7 +454,7 @@ void taskMain(void*) {
     if (s_refreshNow || now - lastInstant >= REFRESH_INTERVAL_MS) {
       s_refreshNow = false;
       lastInstant = now;
-      instantCycle();
+      if (cfg.promHost[0]) instantCycle();   // not set up yet: only TCP checks
     }
     now = millis();
     if (s_promOnline && (s_sparkNow || now - lastSpark >= SPARKLINE_INTERVAL_MS)) {
@@ -478,7 +479,7 @@ namespace prom {
 void begin() {
   s_upQuery = expand(Q_UP);
   for (size_t i = 0; i < METRIC_COUNT; i++) s_metricQueries[i] = expand(METRICS[i].promql);
-  LOGF("[prom] %s:%d, job \"%s\", %u metric queries\n", PROM_HOST, PROM_PORT, PROM_JOB,
+  LOGF("[prom] %s:%d, job \"%s\", %u metric queries\n", cfg.promHost, cfg.promPort, cfg.promJob,
        (unsigned)METRIC_COUNT);
   // Core 0 (next to the Wi-Fi stack); the Arduino loop() runs on core 1.
   xTaskCreatePinnedToCore(taskMain, "prom", 12288, nullptr, 1, nullptr, 0);

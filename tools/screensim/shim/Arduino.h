@@ -69,7 +69,11 @@ class String {
  public:
   String() {}
   String(const char* s) : s_(s ? s : "") {}
+  explicit String(int v) : s_(std::to_string(v)) {}
+  explicit String(long v) : s_(std::to_string(v)) {}
+  explicit String(unsigned v) : s_(std::to_string(v)) {}
   String& operator+=(const char* s) { s_ += s; return *this; }
+  String& operator+=(const String& s) { s_ += s.s_; return *this; }
   String& operator+=(char c) { s_ += c; return *this; }
   bool operator==(const String& o) const { return s_ == o.s_; }
   unsigned length() const { return (unsigned)s_.size(); }
@@ -78,8 +82,31 @@ class String {
     return p == std::string::npos ? -1 : (int)p;
   }
   String substring(unsigned a, unsigned b) const { return String(s_.substr(a, b - a).c_str()); }
+  String substring(unsigned a) const { return String(s_.substr(a).c_str()); }
   const char* c_str() const { return s_.c_str(); }
+  void trim() {
+    const size_t a = s_.find_first_not_of(" \t\r\n");
+    const size_t b = s_.find_last_not_of(" \t\r\n");
+    s_ = a == std::string::npos ? "" : s_.substr(a, b - a + 1);
+  }
+  void toLowerCase() {
+    for (char& c : s_) c = (char)tolower((unsigned char)c);
+  }
 
  private:
   std::string s_;
+};
+inline String operator+(String a, const String& b) { a += b; return a; }
+inline String operator+(String a, const char* b) { a += b; return a; }
+inline String operator+(const char* a, const String& b) { String s(a); s += b; return s; }
+
+class IPAddress {
+ public:
+  bool fromString(const String& s) { return fromString(s.c_str()); }
+  bool fromString(const char* s) {
+    unsigned a, b, c, d;
+    char extra;
+    return s && sscanf(s, "%u.%u.%u.%u%c", &a, &b, &c, &d, &extra) == 4 && a < 256 && b < 256 &&
+           c < 256 && d < 256;
+  }
 };

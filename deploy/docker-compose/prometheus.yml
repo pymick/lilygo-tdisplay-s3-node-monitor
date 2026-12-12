@@ -1,17 +1,17 @@
 global:
-  # PROM_RATE_WINDOW in config.h must be at least 4x this value
+  # The display setting rate_window must be at least 4x this value
   # ("1m" for 15s, "2m" for 30s).
   scrape_interval: 15s
   evaluation_interval: 15s
 
 scrape_configs:
-  # The display reads this job: PROM_JOB "node" in config.h.
+  # The display reads this job: display setting prom_job = node.
   - job_name: node
     static_configs:
       # One "ip:9100" entry per machine, including this monitoring host
       # (use its LAN IP, not localhost, so the display can also reach it
       # directly when Prometheus is down).
-      # These strings become the `instance` labels used in NODE_MAP.
+      # These strings become the `instance` labels used in the `nodes` setting.
       - targets:
           - 192.168.1.20:9100   # this monitoring host
           - 192.168.1.21:9100

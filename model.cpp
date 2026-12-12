@@ -1,4 +1,5 @@
 #include "model.h"
+#include "cfg.h"
 #include <Preferences.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -9,9 +10,8 @@ Model s_model;
 SemaphoreHandle_t s_mutex = nullptr;
 String s_savedList;                       // last list written to NVS
 
-const size_t NODE_MAP_COUNT = sizeof(NODE_MAP) / sizeof(NODE_MAP[0]);
 
-// "192.168.1.10" in NODE_MAP matches instance "192.168.1.10:9100"
+// "192.168.1.10" in the node map matches instance "192.168.1.10:9100"
 bool aliasMatches(const char* alias, const char* instance) {
   if (!alias) return false;
   if (strcmp(alias, instance) == 0) return true;
@@ -43,10 +43,10 @@ void initNode(Node& n, const char* instance) {
   memset(&n, 0, sizeof(n));
   strlcpy(n.instance, instance, sizeof(n.instance));
   n.rackPos = -1;
-  for (size_t i = 0; i < NODE_MAP_COUNT; i++) {
-    if (aliasMatches(NODE_MAP[i].instance, instance)) {
+  for (int i = 0; i < cfg.nodeMapCount; i++) {
+    if (aliasMatches(cfg.nodeMap[i].instance, instance)) {
       n.rackPos = (int16_t)i;
-      strlcpy(n.name, NODE_MAP[i].name, sizeof(n.name));
+      strlcpy(n.name, cfg.nodeMap[i].name, sizeof(n.name));
       break;
     }
   }
@@ -72,9 +72,9 @@ void begin() {
   s_model.prom = PromState::Unknown;
   s_model.version = 1;
 
-  // 1. Machines listed in NODE_MAP (always shown, in rack order)
-  for (size_t i = 0; i < NODE_MAP_COUNT; i++) {
-    if (NODE_MAP[i].instance && NODE_MAP[i].instance[0]) ensure(NODE_MAP[i].instance);
+  // 1. Machines in the node map (always shown, in rack order)
+  for (int i = 0; i < cfg.nodeMapCount; i++) {
+    if (cfg.nodeMap[i].instance[0]) ensure(cfg.nodeMap[i].instance);
   }
 
   // 2. Machines discovered earlier, so they are known even if Prometheus is
@@ -110,7 +110,7 @@ int ensure(const char* instance) {
   int idx = find(instance);
   if (idx >= 0) return idx;
 
-  // A NODE_MAP entry written without port ("192.168.1.10") is created with
+  // A node map entry written without port ("192.168.1.10") is created with
   // that string at boot. When Prometheus reports "192.168.1.10:9100", the
   // entry takes over the full label instead of appearing twice.
   for (int i = 0; i < s_model.count; i++) {
@@ -198,7 +198,7 @@ void saveDiscovered() {
   lock();
   for (int i = 0; i < s_model.count; i++) {
     const Node& n = s_model.nodes[i];
-    if (n.rackPos >= 0) continue;          // NODE_MAP entries need no saving
+    if (n.rackPos >= 0) continue;          // node map entries need no saving
     list += n.instance;
     list += '\n';
   }
