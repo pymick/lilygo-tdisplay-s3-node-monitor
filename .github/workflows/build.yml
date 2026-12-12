@@ -1,0 +1,53 @@
+# Builds the firmware with PlatformIO on every push and pull request.
+# Uses config.example.h as config.h, so the binaries contain placeholder
+# Wi-Fi settings: they prove the code compiles, they are not for flashing yet.
+name: Build firmware
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # Toolchain, framework and libraries (~1 GB): only re-downloaded when
+      # platformio.ini changes.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Use the example config
+        run: cp config.example.h config.h
+
+      - name: Build
+        run: pio run -e t-display-s3
+
+      - name: Firmware version
+        id: version
+        run: echo "fw=$(grep -oP '#define FW_VERSION "\K[^"]+' settings.h)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homelab-display-${{ steps.version.outputs.fw }}-${{ github.sha }}
+          path: |
+            .pio/build/t-display-s3/firmware.bin
+            .pio/build/t-display-s3/factory.bin
+          if-no-files-found: error

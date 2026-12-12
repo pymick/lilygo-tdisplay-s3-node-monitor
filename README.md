@@ -9,6 +9,7 @@ directly with a TCP connect to port 9100.
 HomelabDisplay/
   HomelabDisplay.ino     setup() / loop()
   config.example.h       copy to config.h and edit (config.h is gitignored)
+  platformio.ini         PlatformIO build: pinned core + libraries, board settings, OTA env
   settings.h             defaults for everything config.h leaves out, board pins
   net.cpp/.h             Wi-Fi, reconnect watchdog, NTP, OTA
   prometheus.cpp/.h      PromQL queries, node discovery, TCP fallback (background task)
@@ -48,7 +49,41 @@ the two buttons and the USB-C port. Pressing a button lights up its label.
 If the screen is upside down, switch `DISPLAY_ROTATION` between 1 and 3. If the button labels
 are swapped, swap `BUTTON_UPPER_PIN` and `BUTTON_LOWER_PIN`.
 
-## Toolchain and libraries
+## Building with PlatformIO (recommended)
+
+[`platformio.ini`](platformio.ini) pins the esp32 core (2.0.14), TFT_eSPI and
+ArduinoJson, and contains all the board settings. You don't need to set
+anything in a Tools menu or edit library files. It works on Windows, macOS and Linux.
+
+1. Install [PlatformIO](https://platformio.org/install): either the VS Code
+   extension, or the command line tool (`pip install platformio`).
+2. Copy `config.example.h` to `config.h` and edit it (see [First flash](#first-flash-usb)).
+3. Connect the board by USB-C and run:
+
+```
+pio run -t upload        # build and flash; the first build downloads the toolchain
+pio device monitor       # serial log
+```
+
+Updates over Wi-Fi, with the password from `OTA_PASSWORD` in `config.h`:
+
+```
+# PowerShell
+$env:OTA_PASSWORD = "your-ota-password"; pio run -e ota -t upload
+# macOS / Linux
+OTA_PASSWORD=your-ota-password pio run -e ota -t upload
+```
+
+This uses `homelab-display.local`. If mDNS doesn't work on your network, add
+`--upload-port 192.168.x.y`. Each build also writes
+`.pio/build/t-display-s3/factory.bin`, a single image to flash at offset 0x0
+with any ESP32 flashing tool.
+
+On Windows, keep the project in a short path (for example `C:\src\...`). The
+compiler fails with `CreateProcess: No such file or directory` when paths get
+longer than 260 characters.
+
+## Building with Arduino IDE
 
 | Component | Version | Notes |
 |---|---|---|
