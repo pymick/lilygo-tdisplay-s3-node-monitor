@@ -13,6 +13,8 @@ HomelabDisplay/
   settings.h             defaults for everything user_config.h leaves out, board pins
   cfg.cpp/.h             settings in use: saved on the device (NVS), else the defaults
   console.cpp/.h         serial console to change settings (type "help")
+  portal.cpp/.h          setup hotspot with QR code (WiFiManager)
+  tz_list.h              time zones offered on the setup page
   net.cpp/.h             Wi-Fi, reconnect watchdog, NTP, OTA
   prometheus.cpp/.h      PromQL queries, node discovery, TCP fallback (background task)
   model.cpp/.h           per-node data shared by network task and UI
@@ -61,14 +63,22 @@ anything in a Tools menu or edit library files. It works on Windows, macOS and L
 1. Install [PlatformIO](https://platformio.org/install): either the VS Code
    extension, or the command line tool (`pip install platformio`).
 2. Optional: copy `user_config.example.h` to `user_config.h` and enter your
-   settings, so they are built in. Without it you set everything on the
-   device afterwards (see [Settings](#settings)).
+   settings, so they are built in. Without it you set up the display from
+   your phone after flashing (see [First setup](#first-setup-from-your-phone)).
 3. Connect the board by USB-C and run:
 
 ```
 pio run -t upload        # build and flash; the first build downloads the toolchain
 pio device monitor       # serial log
 ```
+
+With the VS Code extension, `pio` only works in terminals opened after the
+extension has finished starting (when its icons appear in the status bar).
+If PowerShell says *"pio is not recognized"*, close the terminal and open a
+new one, or use the status bar buttons (→ upload, plug = serial monitor), or
+the PlatformIO sidebar: *Quick Access > Miscellaneous > PlatformIO Core CLI*.
+Wait for the first project setup to finish before the first build: two
+builds at once in the same project fail with odd errors.
 
 Updates over Wi-Fi, with the OTA password (setting `ota_pass`):
 
@@ -96,7 +106,8 @@ longer than 260 characters.
 | esp32 core (Espressif) | **2.0.14** | LilyGO's tested version. TFT_eSPI does not work on 3.x. The sketch refuses to build on 3.x. |
 | TFT_eSPI | 2.5.43 (from LilyGO's `libraries/` folder) | `User_Setup_Select.h` must include `User_Setups/Setup206_LilyGo_T_Display_S3.h`. Your copy already does. |
 | ArduinoJson | 7.x (compiled with 7.4.3) | Library Manager: "ArduinoJson" by Benoit Blanchon |
-| WiFi, HTTPClient, ArduinoOTA, Preferences, ESPmDNS | bundled with the core | |
+| WiFiManager | 2.0.17 | Library Manager: "WiFiManager" by tzapu |
+| WiFi, HTTPClient, ArduinoOTA, Preferences, ESPmDNS, WebServer, DNSServer, QR code | bundled with the core | |
 
 Boards Manager URL (File > Preferences > Additional boards manager URLs):
 `https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json`.
@@ -135,20 +146,44 @@ no computer reads it.
 1. Set up Prometheus and node_exporter first (see [Server side](#server-side)). Open
    `http://<prometheus-ip>:9090/targets` and check that every machine is **UP**.
 2. Optional: copy `user_config.example.h` to `user_config.h` and fill in your
-   settings (the next section lists them). You can also skip this and set
-   everything on the device after flashing.
+   settings (the [Settings](#settings) section lists them). You can also skip
+   this and set up the display from your phone after flashing.
 3. Open `HomelabDisplay.ino` in Arduino IDE 2 and apply the board settings above.
 4. Connect the board by USB-C, pick its COM port and click **Upload**.
    - If the upload does not start: hold **BOOT**, press and release **RST**
      (the small button on the side), release **BOOT**, then upload again.
    - When the upload has finished, press **RST**.
-5. Open the Serial Monitor at 115200 baud. It shows the log (Wi-Fi status and
-   IP, Prometheus errors, nodes found) and accepts setting commands. If you
-   skipped step 2, set at least Wi-Fi and Prometheus now (see below).
+5. Without Wi-Fi settings the display shows a QR code: continue with
+   [First setup](#first-setup-from-your-phone).
 6. Check the orientation arrows on the boot screen.
+
+The Serial Monitor (115200 baud) shows the log: Wi-Fi status and IP,
+Prometheus errors, nodes found.
 
 Give the display a fixed IP with a DHCP reservation on your router, or use
 the `static_ip`, `gateway` and `subnet` settings.
+
+## First setup from your phone
+
+When no Wi-Fi is set up, the display opens its own Wi-Fi network
+(`HomelabDisplay-XXXX`) and shows a QR code.
+
+1. Scan the QR code with your phone's camera and join the network it offers.
+2. The setup page opens by itself. If it doesn't, open `http://192.168.4.1`.
+3. Pick your Wi-Fi and enter its password. Below that, enter the Prometheus
+   IP, port and job (see [`deploy/README.md`](deploy/README.md)) and choose
+   your time zone. Tap **Save**.
+4. The display joins your Wi-Fi, restarts and shows your machines. The
+   setup page only saves Wi-Fi details that worked: with a wrong password it
+   says so and stays open.
+
+**New Wi-Fi, or moved house?** Hold the upper button for 5 seconds (the
+display counts down), or type `wifi-setup` in the serial console. The setup
+hotspot opens again with your current values filled in; it closes by itself
+after 10 minutes if you don't use it.
+
+Only Wi-Fi, Prometheus and the time zone are on the setup page. For
+everything else, see the next section.
 
 ## Settings
 
@@ -158,8 +193,11 @@ flashing anything. A value saved on the device wins over the build default
 in the ESP32's flash (NVS) and survive reboots and firmware updates.
 
 **On the device (serial console).** Connect by USB, open a serial monitor at
-115200 baud (Arduino IDE: Serial Monitor; PlatformIO: `pio device monitor`)
-and type commands. Changes are saved at once and applied after `reboot`.
+115200 baud and type commands. Changes are saved at once and applied after
+`reboot`. The Arduino IDE's Serial Monitor is the most comfortable: it has a
+separate input line (set the line ending to "New Line"). With PlatformIO, use
+`pio device monitor` (in the VS Code extension: the plug icon in the status
+bar).
 
 ```
 help                                   list the commands
@@ -173,10 +211,11 @@ set tz CET-1CEST,M3.5.0,M10.5.0/3
 unset prom_job                         back to the build default
 reset                                  remove all saved settings
 reboot                                 apply
+wifi-setup                             open the setup hotspot (QR code)
 ```
 
-A settings page in the browser and a Wi-Fi setup hotspot are planned; they
-will replace the serial console for everyday use.
+A settings page in the browser, reachable in your normal network, is
+planned; it will replace the serial console for everyday use.
 
 **At build time (`user_config.h`).** For people who build the firmware
 themselves: copy `user_config.example.h` to `user_config.h` and edit it.
@@ -317,7 +356,9 @@ Refresh intervals:
 | Symptom | Fix |
 |---|---|
 | Screen stays black | Board settings wrong (PSRAM must be OPI). TFT_eSPI setup not selected: the build would stop with an error. |
-| "wifi not set up" / "prometheus not set up yet" | Nothing is configured yet: set `wifi_ssid`, `wifi_pass` and `prom_host` over serial, then `reboot` (see [Settings](#settings)). |
+| "prometheus not set up yet" | Prometheus wasn't entered during setup: hold the upper button 5 s to open the setup page again, or `set prom_host <ip>` over serial and `reboot`. |
+| The setup page doesn't open after scanning | Open `http://192.168.4.1` in the phone's browser while connected to `HomelabDisplay-XXXX`. Some phones show a "no internet" notice first: tap it, or choose to stay connected. |
+| Display can't join Wi-Fi after a move | Hold the upper button 5 s to open the setup hotspot and pick the new network. |
 | Wi-Fi never connects | The ESP32-S3 has 2.4 GHz only, so make sure the 2.4 GHz band is on. WPA3-only does not work, mixed WPA2/WPA3 does. Check the serial log. |
 | A setting has no effect | Settings apply after `reboot`. `get` shows "(changed, reboot to apply)" until then. |
 | "MONITORING OFFLINE" but Prometheus runs | Open `http://<prom_host>:9090/api/v1/query?query=up` in a browser. Check the firewall on the Prometheus host. Check that `prom_job` matches `job_name`. |

@@ -1,6 +1,7 @@
 #include "console.h"
 #include <Arduino.h>
 #include "cfg.h"
+#include "portal.h"
 
 namespace {
 
@@ -16,6 +17,7 @@ void help() {
       "  unset <key>          back to the build default\n"
       "  reset                remove all saved settings\n"
       "  reboot               restart and apply saved settings\n"
+      "  wifi-setup           open the setup hotspot (QR code on the display)\n"
       "examples:\n"
       "  set prom_host 192.168.1.20\n"
       "  set prom_job node-exporter\n"
@@ -92,6 +94,9 @@ void run(char* line) {
   } else if (!strcmp(cmd, "reset")) {
     cfg_store::resetAll();
     Serial.println("all saved settings removed. type \"reboot\" to apply");
+  } else if (!strcmp(cmd, "wifi-setup")) {
+    Serial.println("opening the setup hotspot, see the display");
+    portal::start(true);
   } else if (!strcmp(cmd, "reboot")) {
     Serial.println("rebooting");
     Serial.flush();

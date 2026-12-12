@@ -5,7 +5,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "1.3.0"
+#define FW_VERSION "1.4.0"
 
 // Board pins, checked against LilyGO's T-Display-S3 pin_config.h
 // (examples/*/pin_config.h) and the pin map in their README.
@@ -181,6 +181,9 @@ struct NodeAlias {
 #endif
 #ifndef NIGHT_BACKLIGHT_LEVEL
   #define NIGHT_BACKLIGHT_LEVEL BACKLIGHT_LEVEL
+#endif
+#ifndef SETUP_HOLD_MS
+  #define SETUP_HOLD_MS 5000         // hold the upper button this long: Wi-Fi setup hotspot
 #endif
 #ifndef BOOT_SCREEN_MAX_MS
   #define BOOT_SCREEN_MAX_MS 20000   // leave the boot screen even without Wi-Fi

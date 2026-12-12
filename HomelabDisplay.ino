@@ -15,6 +15,7 @@
 //    model.*         per-node data shared between the task and the UI
 //    ui.*            screens, drawn into a PSRAM sprite (loop task, core 1)
 //    buttons.*       debounced short / long press
+//    portal.*        setup hotspot with QR code (WiFiManager)
 //
 //  The loop below never blocks: all network I/O happens in the background
 //  task, so the buttons stay responsive even while Prometheus times out.
@@ -28,6 +29,7 @@
 #include "prometheus.h"
 #include "buttons.h"
 #include "ui.h"
+#include "portal.h"
 
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
 #error "Use the esp32 core 2.0.14 (LilyGO's tested version; TFT_eSPI does not work on 3.x)"
@@ -54,6 +56,7 @@ void loop() {
   net::loop();                  // reconnect watchdog, OTA
   console::loop();              // settings commands over serial
   ui::handle(buttons::poll());  // button events
+  if (!portal::active() && buttons::upperHeldMs() >= SETUP_HOLD_MS) portal::start(true);
   ui::loop();                   // redraw if needed
   delay(5);                     // ~200 polls/s, leaves time for other tasks
 }

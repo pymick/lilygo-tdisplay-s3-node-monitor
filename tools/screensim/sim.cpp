@@ -25,6 +25,37 @@ uint32_t disconnectedForMs() { return g_disconnectedMs; }
 bool otaActive() { return false; }
 }
 
+// ---------------------------------------------------------- setup stand-in --
+// The real QR code comes from ESP-IDF; here a fake one with the right shape
+// (finder squares + pseudo-random modules) is enough to check the layout.
+namespace portal {
+bool g_active = false, g_saved = false;
+uint32_t g_closesMs = 0;
+bool active() { return g_active; }
+bool saved() { return g_saved; }
+const char* apName() { return "HomelabDisplay-1A2B"; }
+uint32_t closesInMs() { return g_closesMs; }
+int qrSize() { return 29; }
+bool qrModule(int x, int y) {
+  auto finder = [](int fx, int fy) {   // 7x7: ring, gap, 3x3 core
+    if (fx < 0 || fy < 0 || fx > 6 || fy > 6) return -1;
+    if (fx == 0 || fy == 0 || fx == 6 || fy == 6) return 1;
+    if (fx == 1 || fy == 1 || fx == 5 || fy == 5) return 0;
+    return 1;
+  };
+  for (int f : {finder(x, y), finder(x - 22, y), finder(x, y - 22)})
+    if (f >= 0) return f == 1;
+  if ((x < 8 && y < 8) || (x > 20 && y < 8) || (x < 8 && y > 20)) return false;   // separators
+  uint32_t h = (uint32_t)(x * 73856093) ^ (uint32_t)(y * 19349663);
+  h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15;
+  return h & 1;
+}
+}
+namespace buttons {
+uint32_t g_heldMs = 0;
+uint32_t upperHeldMs() { return g_heldMs; }
+}
+
 // ---------------------------------------------------------------- PNG out ----
 namespace png {
 uint32_t crcTab[256];
@@ -318,6 +349,21 @@ int main(int argc, char** argv) {
     g_simEpoch = day;
     g_simMillis = ms;
   }
+
+  // Setup hotspot: first start, opened by the button (closes after 10 min),
+  // saved; and the countdown while the upper button is held
+  portal::g_active = true;
+  shot("23-wifi-setup", Screen::Overview);
+  portal::g_closesMs = (9 * 60 + 41) * 1000;
+  shot("24-wifi-setup-from-button", Screen::Overview);
+  portal::g_saved = true;
+  shot("25-wifi-setup-saved", Screen::Overview);
+  portal::g_active = portal::g_saved = false;
+  portal::g_closesMs = 0;
+  demoLab();
+  buttons::g_heldMs = 2300;
+  shot("26-hold-for-wifi-setup", Screen::Overview);
+  buttons::g_heldMs = 0;
 
   g_shot = "16-ota-update";
   ui::otaScreen(63, "Receiving firmware");

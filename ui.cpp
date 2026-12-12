@@ -3,6 +3,7 @@
 #include <WiFi.h>
 #include "settings.h"
 #include "cfg.h"
+#include "portal.h"
 #include "model.h"
 #include "net.h"
 #include "night_sprites.h"   // generated from sprites/*.png by tools/sprites/convert.ps1
@@ -972,8 +973,8 @@ void drawBoot(uint32_t now) {
 
   dashes(8, 230, ty + 44);
   text("# arrows should point at the buttons", 8, ty + 50, COLOR_MUTED);
-  text("# and usb-c. upside down? flip", 8, ty + 60, COLOR_MUTED);
-  text("# setting rotation (1 <-> 3)", 8, ty + 70, COLOR_MUTED);
+  text("# and usb-c. upside down? set rotation", 8, ty + 60, COLOR_MUTED);
+  text("# hold prev 5 s: wi-fi setup", 8, ty + 70, COLOR_MUTED);
   cursor(8 + 24 * CW, now);
 
   snprintf(b, sizeof(b), "prev  GPIO%d", cfg_store::upperButtonPin());
@@ -1167,6 +1168,73 @@ void drawNight(const Model& m, uint32_t now) {
   text(hint, W - 6, H - 10, COLOR_DIM, TR_DATUM);
 }
 
+// ------------------------------------------------------------------ setup ----
+
+// Setup hotspot: a QR code that joins the display's own Wi-Fi network (the
+// phone then opens the setup page by itself), and the steps next to it.
+void drawSetup(uint32_t now) {
+  char b[48];
+  drawTop("wifi-setup", portal::saved() ? "saved" : "hotspot on", portal::saved() ? COLOR_OK : COLOR_WARN);
+
+  // QR: dark modules on a light square, 2 modules of quiet zone around it
+  const int n = portal::qrSize();
+  const int quiet = 2;
+  const int avail = H - MAIN_Y - 4;
+  const int sc = n ? avail / (n + 2 * quiet) : 1;
+  const int side = (n + 2 * quiet) * sc;
+  const int qx = 8, qy = MAIN_Y + (avail - side) / 2 + 2;
+  if (n) {
+    spr.fillRect(qx, qy, side, side, COLOR_TEXT);
+    for (int y = 0; y < n; y++)
+      for (int x = 0; x < n; x++)
+        if (portal::qrModule(x, y)) spr.fillRect(qx + (quiet + x) * sc, qy + (quiet + y) * sc, sc, sc, COLOR_BG);
+  }
+
+  const int tx = qx + side + 14;
+  glass(tx - 6, MAIN_Y + 2, W - tx + 2, H - MAIN_Y - 6, 9);
+  fMono();
+  int y = MAIN_Y + 10;
+  if (portal::saved()) {
+    text("$ saved", tx, y, COLOR_OK);
+    text("restarting and joining", tx, y + 18, COLOR_TEXT);
+    text("your wi-fi...", tx, y + 28, COLOR_TEXT);
+    return;
+  }
+  int x = textAt("$ ", tx, y, COLOR_OK);
+  textAt("wifi-setup", x, y, COLOR_TEXT);
+  y += 16;
+  text("1 scan with the phone", tx, y, COLOR_TEXT);
+  text("  camera to join", tx, y + 10, COLOR_TEXT);
+  snprintf(b, sizeof(b), "  %s", portal::apName());
+  text(b, tx, y + 20, COLOR_OK);
+  y += 34;
+  text("2 the setup page opens", tx, y, COLOR_TEXT);
+  text("  (or 192.168.4.1)", tx, y + 10, COLOR_MUTED);
+  y += 24;
+  text("3 pick your wi-fi, add", tx, y, COLOR_TEXT);
+  text("  prometheus, save", tx, y + 10, COLOR_TEXT);
+  y += 24;
+  const uint32_t left = portal::closesInMs();
+  if (left) {
+    const unsigned long s = left / 1000;
+    snprintf(b, sizeof(b), "# closes in %lu:%02lu", s / 60, s % 60);
+    text(b, tx, y, COLOR_MUTED);
+  }
+  (void)now;
+}
+
+// While the upper button is held towards SETUP_HOLD_MS: countdown in the
+// bottom line, so the long hold doesn't feel like nothing happens.
+void drawHoldHint(uint32_t held) {
+  if (held < 1000 || portal::active()) return;
+  char b[48];
+  const unsigned s = (unsigned)((SETUP_HOLD_MS - (held < SETUP_HOLD_MS ? held : SETUP_HOLD_MS) + 999) / 1000);
+  snprintf(b, sizeof(b), "keep holding: wi-fi setup in %u s", s);
+  spr.fillRect(0, HINT_Y - 4, W, H - HINT_Y + 4, COLOR_BG);
+  fMono();
+  text(b, 8, HINT_Y, COLOR_WARN);
+}
+
 void setBacklight(int level) {
   if (level == s_backlight) return;
   ledcWrite(0, level);
@@ -1187,7 +1255,9 @@ void render(uint32_t now) {
     const Model& m = model::m();
     s_seenVersion = m.version;
     bool night = false;
-    if (s_screen == Screen::Boot) {
+    if (portal::active()) {
+      drawSetup(now);
+    } else if (s_screen == Screen::Boot) {
       drawBoot(now);
     } else if (model::anyUnackedDown()) {
       drawAlert(m, now);
@@ -1210,6 +1280,7 @@ void render(uint32_t now) {
     setBacklight(night ? cfg.nightBacklight : cfg.backlight);
     s_nightOn = night;
   }
+  drawHoldHint(buttons::upperHeldMs());
   spr.pushSprite(0, 0);                          // whole frame in one go
   s_lastRender = now;
   s_dirty = false;
@@ -1258,7 +1329,7 @@ void begin() {
 }
 
 void handle(Btn e) {
-  if (e == Btn::None) return;
+  if (e == Btn::None || portal::active()) return;   // setup screen: buttons do nothing
   const uint32_t now = millis();
   s_lastInput = now;
   s_dirty = true;
@@ -1314,6 +1385,7 @@ void loop() {
   const bool anim = s_screen != Screen::Boot && nightAnim(now);
   if (anim && now - s_lastRender >= 40) render(now);                     // night animation, 25 fps
   else if (changed && now - s_lastRender >= 50) render(now);             // max ~20 fps
+  else if (buttons::upperHeldMs() >= 1000 && now - s_lastRender >= 200) render(now);   // hold countdown
   else if (now - s_lastRender >= 1000) render(now);                      // clock, timers, cursor
 }
 

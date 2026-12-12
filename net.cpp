@@ -5,6 +5,7 @@
 #include "cfg.h"
 #include "prometheus.h"
 #include "ui.h"
+#include "portal.h"
 
 namespace {
 
@@ -93,13 +94,21 @@ void begin() {
     LOGF("[wifi] static_ip needs gateway and subnet too, using DHCP\n");
   }
 
-  if (cfg.wifiSsid[0]) LOGF("[wifi] connecting to \"%s\" as %s\n", cfg.wifiSsid, cfg.hostname);
-  else LOGF("[wifi] not set up: set wifi_ssid / wifi_pass over serial (type help)\n");
-  startWifi();
   s_lostAt = s_lastAttempt = millis();
+  if (!cfg.wifiSsid[0]) {                          // first start: set up from a phone
+    LOGF("[wifi] not set up yet, opening the setup hotspot\n");
+    portal::start(false);
+    return;
+  }
+  LOGF("[wifi] connecting to \"%s\" as %s\n", cfg.wifiSsid, cfg.hostname);
+  startWifi();
 }
 
 void loop() {
+  if (portal::active()) {                          // setup hotspot: it owns the Wi-Fi
+    portal::loop();
+    return;
+  }
   const uint32_t now = millis();
   const bool up = WiFi.status() == WL_CONNECTED;
 
@@ -133,7 +142,7 @@ void loop() {
   }
 }
 
-bool connected() { return WiFi.status() == WL_CONNECTED; }
+bool connected() { return !portal::active() && WiFi.status() == WL_CONNECTED; }
 bool everConnected() { return s_everConnected; }
 uint32_t disconnectedForMs() { return connected() ? 0 : millis() - s_lostAt; }
 bool otaActive() { return s_otaActive; }

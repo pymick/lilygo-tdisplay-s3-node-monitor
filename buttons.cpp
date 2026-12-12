@@ -63,4 +63,6 @@ Btn poll() {
   return Btn::None;
 }
 
+uint32_t upperHeldMs() { return s_upper.pressed ? millis() - s_upper.downAt : 0; }
+
 }  // namespace buttons
