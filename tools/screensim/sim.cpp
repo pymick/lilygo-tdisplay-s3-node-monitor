@@ -29,23 +29,29 @@ bool otaActive() { return false; }
 // The real QR code comes from ESP-IDF; here a fake one with the right shape
 // (finder squares + pseudo-random modules) is enough to check the layout.
 namespace portal {
-bool g_active = false, g_saved = false;
+bool g_active = false, g_phoneOn = false;
+Stage g_stage = Stage::Waiting;
+const char* g_ssid = "";
 uint32_t g_closesMs = 0;
 bool active() { return g_active; }
-bool saved() { return g_saved; }
+Stage stage() { return g_stage; }
+bool phoneOn() { return g_phoneOn; }
 const char* apName() { return "HomelabDisplay-1A2B"; }
+const char* ssid() { return g_ssid; }
 uint32_t closesInMs() { return g_closesMs; }
-int qrSize() { return 29; }
+// join code: version 3 (29); setup page address: version 2 (25)
+int qrSize() { return g_phoneOn && (g_stage == Stage::Joined || g_stage == Stage::Failed) ? 25 : 29; }
 bool qrModule(int x, int y) {
+  const int n = qrSize(), e = n - 7;
   auto finder = [](int fx, int fy) {   // 7x7: ring, gap, 3x3 core
     if (fx < 0 || fy < 0 || fx > 6 || fy > 6) return -1;
     if (fx == 0 || fy == 0 || fx == 6 || fy == 6) return 1;
     if (fx == 1 || fy == 1 || fx == 5 || fy == 5) return 0;
     return 1;
   };
-  for (int f : {finder(x, y), finder(x - 22, y), finder(x, y - 22)})
+  for (int f : {finder(x, y), finder(x - e, y), finder(x, y - e)})
     if (f >= 0) return f == 1;
-  if ((x < 8 && y < 8) || (x > 20 && y < 8) || (x < 8 && y > 20)) return false;   // separators
+  if ((x < 8 && y < 8) || (x >= e - 1 && y < 8) || (x < 8 && y >= e - 1)) return false;   // separators
   uint32_t h = (uint32_t)(x * 73856093) ^ (uint32_t)(y * 19349663);
   h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15;
   return h & 1;
@@ -356,10 +362,24 @@ int main(int argc, char** argv) {
   shot("23-wifi-setup", Screen::Overview);
   portal::g_closesMs = (9 * 60 + 41) * 1000;
   shot("24-wifi-setup-from-button", Screen::Overview);
-  portal::g_saved = true;
+  portal::g_stage = portal::Stage::Saved;
   shot("25-wifi-setup-saved", Screen::Overview);
-  portal::g_active = portal::g_saved = false;
   portal::g_closesMs = 0;
+  portal::g_phoneOn = true;
+  portal::g_stage = portal::Stage::Joined;
+  shot("27-wifi-setup-phone-joined", Screen::Overview);
+  portal::g_ssid = "MyHomeNetwork";
+  portal::g_stage = portal::Stage::Joining;
+  shot("28-wifi-setup-joining", Screen::Overview);
+  portal::g_stage = portal::Stage::Failed;
+  shot("29-wifi-setup-failed-phone-on", Screen::Overview);
+  portal::g_phoneOn = false;
+  portal::g_ssid = "A-Really-Long-Network-Name-5G";
+  shot("30-wifi-setup-failed-phone-off", Screen::Overview);
+  portal::g_ssid = "";
+  shot("31-wifi-setup-failed-nothing-picked", Screen::Overview);
+  portal::g_active = false;
+  portal::g_stage = portal::Stage::Waiting;
   demoLab();
   buttons::g_heldMs = 2300;
   shot("26-hold-for-wifi-setup", Screen::Overview);

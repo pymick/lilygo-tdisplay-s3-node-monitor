@@ -169,13 +169,18 @@ When no Wi-Fi is set up, the display opens its own Wi-Fi network
 (`HomelabDisplay-XXXX`) and shows a QR code.
 
 1. Scan the QR code with your phone's camera and join the network it offers.
-2. The setup page opens by itself. If it doesn't, open `http://192.168.4.1`.
+   If nothing happens, join `HomelabDisplay-XXXX` in your phone's Wi-Fi
+   settings instead (it has no password).
+2. The setup page opens by itself. Once your phone is connected, the display
+   shows a second QR code: if the page didn't open, scan that one, or open
+   `http://192.168.4.1` in the browser.
 3. Pick your Wi-Fi and enter its password. Below that, enter the Prometheus
    IP, port and job (see [`deploy/README.md`](deploy/README.md)) and choose
    your time zone. Tap **Save**.
-4. The display joins your Wi-Fi, restarts and shows your machines. The
-   setup page only saves Wi-Fi details that worked: with a wrong password it
-   says so and stays open.
+4. The display joins your Wi-Fi (this takes up to 20 seconds, and your phone
+   may drop off the setup network meanwhile), restarts and shows your
+   machines. Only Wi-Fi details that worked are saved: with a wrong password
+   the display says so and the setup network stays open for another try.
 
 **New Wi-Fi, or moved house?** Hold the upper button for 5 seconds (the
 display counts down), or type `wifi-setup` in the serial console. The setup

@@ -1170,50 +1170,110 @@ void drawNight(const Model& m, uint32_t now) {
 
 // ------------------------------------------------------------------ setup ----
 
-// Setup hotspot: a QR code that joins the display's own Wi-Fi network (the
-// phone then opens the setup page by itself), and the steps next to it.
+// Setup hotspot: a QR code and the steps next to it. The code joins the
+// display's own Wi-Fi network; once a phone is on it, it changes to the
+// setup page's address (for phones that don't open the page by themselves).
 void drawSetup(uint32_t now) {
+  using portal::Stage;
   char b[48];
-  drawTop("wifi-setup", portal::saved() ? "saved" : "hotspot on", portal::saved() ? COLOR_OK : COLOR_WARN);
+  const Stage st = portal::stage();
+  const char* state = "hotspot on";
+  uint16_t stateCol = COLOR_WARN;
+  switch (st) {
+    case Stage::Waiting: break;
+    case Stage::Joined: state = "phone connected"; stateCol = COLOR_OK; break;
+    case Stage::Joining: state = "joining"; break;
+    case Stage::Failed: state = "not joined"; stateCol = COLOR_CRIT; break;
+    case Stage::Saved: state = "saved"; stateCol = COLOR_OK; break;
+  }
+  drawTop("wifi-setup", state, stateCol);
 
-  // QR: dark modules on a light square, 2 modules of quiet zone around it
+  // QR: dark modules on a light square, 2 modules of quiet zone around it.
+  // The box fits the larger of the two codes, so the text never moves.
   const int n = portal::qrSize();
   const int quiet = 2;
   const int avail = H - MAIN_Y - 4;
+  const int box = (avail / (29 + 2 * quiet)) * (29 + 2 * quiet);
   const int sc = n ? avail / (n + 2 * quiet) : 1;
   const int side = (n + 2 * quiet) * sc;
-  const int qx = 8, qy = MAIN_Y + (avail - side) / 2 + 2;
-  if (n) {
+  const int qx = 8 + (box - side) / 2, qy = MAIN_Y + (avail - side) / 2 + 2;
+  if (n && st != Stage::Joining && st != Stage::Saved) {
     spr.fillRect(qx, qy, side, side, COLOR_TEXT);
     for (int y = 0; y < n; y++)
       for (int x = 0; x < n; x++)
         if (portal::qrModule(x, y)) spr.fillRect(qx + (quiet + x) * sc, qy + (quiet + y) * sc, sc, sc, COLOR_BG);
   }
 
-  const int tx = qx + side + 14;
+  const int tx = 8 + box + 14;
   glass(tx - 6, MAIN_Y + 2, W - tx + 2, H - MAIN_Y - 6, 9);
   fMono();
   int y = MAIN_Y + 10;
-  if (portal::saved()) {
-    text("$ saved", tx, y, COLOR_OK);
-    text("restarting and joining", tx, y + 18, COLOR_TEXT);
-    text("your wi-fi...", tx, y + 28, COLOR_TEXT);
-    return;
-  }
   int x = textAt("$ ", tx, y, COLOR_OK);
   textAt("wifi-setup", x, y, COLOR_TEXT);
   y += 16;
-  text("1 scan with the phone", tx, y, COLOR_TEXT);
-  text("  camera to join", tx, y + 10, COLOR_TEXT);
-  snprintf(b, sizeof(b), "  %s", portal::apName());
-  text(b, tx, y + 20, COLOR_OK);
-  y += 34;
-  text("2 the setup page opens", tx, y, COLOR_TEXT);
-  text("  (or 192.168.4.1)", tx, y + 10, COLOR_MUTED);
-  y += 24;
-  text("3 pick your wi-fi, add", tx, y, COLOR_TEXT);
-  text("  prometheus, save", tx, y + 10, COLOR_TEXT);
-  y += 24;
+
+  // the chosen network, quoted and cut to the column
+  char net[32];
+  snprintf(net, sizeof(net), "  \"%.20s%s\"", portal::ssid(), strlen(portal::ssid()) > 20 ? "~" : "");
+
+  switch (st) {
+    case Stage::Saved:
+      text("saved", tx, y, COLOR_OK);
+      text("restarting and joining", tx, y + 16, COLOR_TEXT);
+      text("your wi-fi...", tx, y + 26, COLOR_TEXT);
+      return;
+    case Stage::Joining:
+      text("joining your wi-fi", tx, y, COLOR_TEXT);
+      text(net, tx, y + 10, COLOR_OK);
+      text("# takes up to 20 s", tx, y + 26, COLOR_MUTED);
+      text("# the phone may drop off", tx, y + 42, COLOR_MUTED);
+      text("# the hotspot: that's ok", tx, y + 52, COLOR_MUTED);
+      return;
+    case Stage::Failed:
+      if (portal::ssid()[0]) {
+        text("x could not join", tx, y, COLOR_CRIT);
+        text(net, tx, y + 10, COLOR_TEXT);
+        text("  wrong password?", tx, y + 20, COLOR_MUTED);
+      } else {
+        text("x no wi-fi was picked", tx, y, COLOR_CRIT);
+      }
+      y += 36;
+      text("try again:", tx, y, COLOR_TEXT);
+      if (portal::phoneOn()) {
+        text("  scan this code or", tx, y + 10, COLOR_TEXT);
+        text("  open 192.168.4.1", tx, y + 20, COLOR_OK);
+      } else {
+        text("  join the hotspot", tx, y + 10, COLOR_TEXT);
+        snprintf(b, sizeof(b), "  %s", portal::apName());
+        text(b, tx, y + 20, COLOR_OK);
+      }
+      y += 36;
+      break;
+    case Stage::Joined:
+      text("v phone connected", tx, y, COLOR_OK);
+      y += 16;
+      text("2 page did not open?", tx, y, COLOR_TEXT);
+      text("  scan this code or", tx, y + 10, COLOR_TEXT);
+      text("  open 192.168.4.1", tx, y + 20, COLOR_OK);
+      y += 34;
+      text("3 pick your wi-fi, add", tx, y, COLOR_TEXT);
+      text("  prometheus, save", tx, y + 10, COLOR_TEXT);
+      y += 26;
+      break;
+    case Stage::Waiting:
+      text("1 scan with the phone", tx, y, COLOR_TEXT);
+      text("  camera to join", tx, y + 10, COLOR_TEXT);
+      snprintf(b, sizeof(b), "  %s", portal::apName());
+      text(b, tx, y + 20, COLOR_OK);
+      text("  # or join it in the", tx, y + 30, COLOR_MUTED);
+      text("  # wi-fi settings", tx, y + 40, COLOR_MUTED);
+      y += 54;
+      text("2 the setup page opens", tx, y, COLOR_TEXT);
+      y += 16;
+      text("3 pick your wi-fi, save", tx, y, COLOR_TEXT);
+      y += 16;
+      break;
+  }
   const uint32_t left = portal::closesInMs();
   if (left) {
     const unsigned long s = left / 1000;
@@ -1387,6 +1447,10 @@ void loop() {
   else if (changed && now - s_lastRender >= 50) render(now);             // max ~20 fps
   else if (buttons::upperHeldMs() >= 1000 && now - s_lastRender >= 200) render(now);   // hold countdown
   else if (now - s_lastRender >= 1000) render(now);                      // clock, timers, cursor
+}
+
+void redrawNow() {
+  if (s_sprOk) render(millis());
 }
 
 void otaScreen(int pct, const char* msg) {

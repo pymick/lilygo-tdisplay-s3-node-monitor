@@ -4,43 +4,92 @@
 #include <qrcode.h>          // ESP-IDF's QR code generator, part of the esp32 core
 #include "cfg.h"
 #include "tz_list.h"
+#include "ui.h"
 
 namespace {
 
-WiFiManager* s_wm = nullptr;          // created on first use: it brings a web and DNS server
-bool s_active = false;
-volatile bool s_connected = false;    // WiFiManager joined the chosen network
-bool s_saved = false;
-uint32_t s_startedAt = 0, s_timeoutMs = 0, s_restartAt = 0;
-char s_ap[32];
+// WiFiManager with two protected parts opened up (the version is pinned in
+// platformio.ini, so these stay as they are):
+//  - its Wi-Fi event handler, which records background scans. WiFiManager only
+//    installs it in autoConnect(), which we don't use.
+//  - the submitted form, to show the chosen network on the display.
+class SetupManager : public WiFiManager {
+ public:
+  void listenToWifiEvents() { WiFi_autoReconnect(); }
+  String formArg(const char* name) { return server ? server->arg(name) : String(); }
+};
 
-// QR code: "join this Wi-Fi network" (WIFI:...;; is understood by the
-// camera apps of iOS and Android)
-const int QR_MAX = 41;                // up to version 6, plenty for an SSID
-uint8_t s_qr[QR_MAX * QR_MAX];
-int s_qrSize = 0;
+SetupManager* s_wm = nullptr;         // created on first use: it brings a web and DNS server
+bool s_active = false;
+portal::Stage s_stage = portal::Stage::Waiting;
+bool s_connected = false;             // WiFiManager joined the chosen network
+bool s_phoneOn = false;
+uint32_t s_startedAt = 0, s_timeoutMs = 0, s_restartAt = 0, s_lastPoll = 0;
+char s_ap[32];
+char s_ssid[33];
+
+// Two QR codes, as the camera apps of iOS and Android understand them:
+// "join this Wi-Fi network", then "open the setup page".
+const int QR_MAX = 41;                // up to version 6, plenty for both
+struct Qr {
+  uint8_t m[QR_MAX * QR_MAX];
+  int n = 0;
+};
+Qr s_qrJoin, s_qrPage;
+Qr* s_qrTarget = nullptr;             // where qrCopy() writes
 
 void qrCopy(esp_qrcode_handle_t q) {
   const int n = esp_qrcode_get_size(q);
   if (n > QR_MAX) return;
   for (int y = 0; y < n; y++)
-    for (int x = 0; x < n; x++) s_qr[y * n + x] = esp_qrcode_get_module(q, x, y) ? 1 : 0;
-  s_qrSize = n;
+    for (int x = 0; x < n; x++) s_qrTarget->m[y * n + x] = esp_qrcode_get_module(q, x, y) ? 1 : 0;
+  s_qrTarget->n = n;
 }
 
-void makeQr() {
-  char text[64];
-  snprintf(text, sizeof(text), "WIFI:T:nopass;S:%s;;", s_ap);
+void makeQr(Qr& out, const char* text) {
   esp_qrcode_config_t c;
   c.display_func = qrCopy;
   c.max_qrcode_version = 6;
   c.qrcode_ecc_level = ESP_QRCODE_ECC_MED;
-  if (esp_qrcode_generate(&c, text) != ESP_OK) s_qrSize = 0;
+  s_qrTarget = &out;
+  if (esp_qrcode_generate(&c, text) != ESP_OK) out.n = 0;
+}
+
+const Qr& currentQr() {
+  const bool page = s_phoneOn && (s_stage == portal::Stage::Joined || s_stage == portal::Stage::Failed);
+  return page ? s_qrPage : s_qrJoin;
 }
 
 // ---- the setup page --------------------------------------------------------
 // WiFiManager keeps pointers to ids, labels and custom HTML, so everything it
 // is given lives as long as the portal (static / heap, never freed).
+
+// A spinner while the next page loads: the Wi-Fi list takes a few seconds
+// (a scan), and Save hands over to the display.
+const char BUSY_HEAD[] =
+    "<style>"
+    "#busy{display:none;position:fixed;top:0;left:0;right:0;bottom:0;z-index:9;"
+    "background:rgba(6,6,6,.9);color:#fff;flex-direction:column;align-items:center;"
+    "justify-content:center;text-align:center;padding:2em}"
+    "#busy.on{display:flex}"
+    "#busy i{width:3em;height:3em;margin-bottom:1.5em;border:.35em solid #444;"
+    "border-top-color:#1fa3ec;border-radius:50%;animation:spin 1s linear infinite}"
+    "@keyframes spin{to{transform:rotate(360deg)}}"
+    "</style>"
+    "<script>"
+    "document.addEventListener('submit',function(e){"
+    "var a=e.target.getAttribute('action')||'',t;"
+    "if(a.indexOf('wifisave')>=0)t='Saving.<br/>The display now joins your Wi-Fi and restarts. "
+    "This takes up to 30 seconds: watch the display.';"
+    "else if(a.indexOf('wifi')>=0)t='Searching for Wi-Fi networks...';"
+    "else return;"
+    "var d=document.getElementById('busy');"
+    "if(!d){d=document.createElement('div');d.id='busy';document.body.appendChild(d);}"
+    "d.innerHTML='<i></i><p>'+t+'</p>';d.className='on';});"
+    // back button: the browser may show the old page with the spinner still on
+    "window.addEventListener('pageshow',function(){"
+    "var d=document.getElementById('busy');if(d)d.className='';});"
+    "</script>";
 
 WiFiManagerParameter* p_head;
 WiFiManagerParameter* p_host;
@@ -130,6 +179,17 @@ void saveAll() {
   LOGF("[setup] saved, joined \"%s\"\n", WiFi.SSID().c_str());
 }
 
+// Save was pressed. WiFiManager tries the network right after this, inside
+// the same process() call, and blocks for up to 20 s: draw now, the loop
+// won't get to it.
+void onSavePressed() {
+  strlcpy(s_ssid, s_wm->formArg("s").c_str(), sizeof(s_ssid));
+  s_stage = portal::Stage::Joining;
+  s_connected = false;
+  LOGF("[setup] joining \"%s\"\n", s_ssid);
+  ui::redrawNow();
+}
+
 }  // namespace
 
 namespace portal {
@@ -137,19 +197,30 @@ namespace portal {
 void start(bool withTimeout) {
   if (s_active) return;
   snprintf(s_ap, sizeof(s_ap), "HomelabDisplay-%04X", (unsigned)((ESP.getEfuseMac() >> 32) & 0xFFFF));
-  makeQr();
+  char text[64];
+  snprintf(text, sizeof(text), "WIFI:T:nopass;S:%s;;", s_ap);
+  makeQr(s_qrJoin, text);
+  makeQr(s_qrPage, "http://192.168.4.1");
 
-  s_wm = new WiFiManager();
+  s_wm = new SetupManager();
   s_wm->setDebugOutput(false);           // our own log lines are enough
   s_wm->setConfigPortalBlocking(false);  // keep the display and buttons running
   s_wm->setTitle("Homelab Display");
   s_wm->setDarkMode(true);
+  s_wm->setCustomHeadElement(BUSY_HEAD);
   s_wm->setHostname(cfg.hostname);
   s_wm->setConnectTimeout(20);
   s_wm->setShowInfoUpdate(false);        // no firmware upload from the setup hotspot
+  s_wm->setAPClientCheck(true);          // the timeout waits while a phone is connected
   static const char* menu[] = {"wifi", "exit"};
   s_wm->setMenu(menu, 2);
+  s_wm->setPreSaveConfigCallback(onSavePressed);
   s_wm->setSaveConfigCallback([]() { s_connected = true; });
+  // Scan for networks in the background (at start and whenever the start
+  // page is opened), so the Wi-Fi list is ready when it is asked for
+  s_wm->_preloadwifiscan = true;
+  s_wm->_asyncScan = true;
+  s_wm->listenToWifiEvents();
   addParams();
 
   s_timeoutMs = withTimeout ? 10UL * 60UL * 1000UL : 0;   // nobody used it: back to normal
@@ -157,25 +228,46 @@ void start(bool withTimeout) {
   WiFi.disconnect();                     // stop the normal connection attempts
   s_wm->startConfigPortal(s_ap);
   s_active = true;
+  s_stage = Stage::Waiting;
   s_startedAt = millis();
   LOGF("[setup] hotspot \"%s\" open, setup page at http://192.168.4.1\n", s_ap);
 }
 
 void loop() {
   if (!s_active) return;
-  s_wm->process();
+  s_wm->process();                       // may run a whole join attempt (Save)
   const uint32_t now = millis();
-  if (s_connected && !s_saved) {
-    saveAll();
-    s_saved = true;
-    s_restartAt = now + 3000;            // let the phone receive the "saved" page
+
+  if (now - s_lastPoll >= 500) {         // phone joined or left the hotspot?
+    s_lastPoll = now;
+    const bool on = WiFi.softAPgetStationNum() > 0;
+    if (on != s_phoneOn) {
+      s_phoneOn = on;
+      LOGF("[setup] phone %s the hotspot\n", on ? "joined" : "left");
+      if (s_stage == Stage::Waiting && on) s_stage = Stage::Joined;
+      else if (s_stage == Stage::Joined && !on) s_stage = Stage::Waiting;
+    }
+    if (on) s_startedAt = now;           // as WiFiManager: no timeout while a phone is on
   }
-  if (!s_saved && !s_wm->getConfigPortalActive()) {   // timed out or "exit" pressed
+
+  if (s_stage == Stage::Joining) {       // the attempt is over
+    if (s_connected) {
+      saveAll();
+      s_stage = Stage::Saved;
+      s_restartAt = now + 3000;          // let the phone receive the "saved" page
+    } else {
+      const uint8_t r = s_wm->getLastConxResult();
+      LOGF("[setup] could not join \"%s\" (%s)\n", s_ssid, s_wm->getWLStatusString(r).c_str());
+      WiFi.disconnect();                 // stop retrying: keeps the hotspot on its channel
+      s_stage = Stage::Failed;
+    }
+  }
+  if (s_stage != Stage::Saved && !s_wm->getConfigPortalActive()) {   // timed out or "exit" pressed
     LOGF("[setup] closed without changes\n");
     s_restartAt = now;
-    s_saved = true;                      // just restart, as after a save
+    s_stage = Stage::Saved;              // just restart, as after a save
   }
-  if (s_saved && (int32_t)(now - s_restartAt) >= 0) {
+  if (s_stage == Stage::Saved && (int32_t)(now - s_restartAt) >= 0) {
     LOGF("[setup] restarting\n");
     delay(100);
     ESP.restart();
@@ -183,8 +275,10 @@ void loop() {
 }
 
 bool active() { return s_active; }
-bool saved() { return s_saved; }
+Stage stage() { return s_stage; }
+bool phoneOn() { return s_phoneOn; }
 const char* apName() { return s_ap; }
+const char* ssid() { return s_ssid; }
 
 uint32_t closesInMs() {
   if (!s_active || !s_timeoutMs) return 0;
@@ -192,9 +286,10 @@ uint32_t closesInMs() {
   return t >= s_timeoutMs ? 1 : s_timeoutMs - t;
 }
 
-int qrSize() { return s_qrSize; }
+int qrSize() { return currentQr().n; }
 bool qrModule(int x, int y) {
-  return x >= 0 && y >= 0 && x < s_qrSize && y < s_qrSize && s_qr[y * s_qrSize + x];
+  const Qr& q = currentQr();
+  return x >= 0 && y >= 0 && x < q.n && y < q.n && q.m[y * q.n + x];
 }
 
 }  // namespace portal

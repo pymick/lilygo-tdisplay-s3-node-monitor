@@ -9,5 +9,6 @@ namespace ui {
 void begin();                              // power, LCD init, backlight, sprite
 void handle(Btn e);                        // button event from buttons::poll()
 void loop();                               // redraw when something changed
+void redrawNow();                          // draw right away (before something that blocks)
 void otaScreen(int pct, const char* msg);  // pct < 0 = error
 }
