@@ -206,6 +206,10 @@ bool apply(const Def& d, const char* text, Config& c, String& err) {
       // fall through: stored as text
     case Type::Text:
     case Type::Secret:
+      if (strcmp(d.f.key, "prom_host") == 0 && (v.indexOf(':') >= 0 || v.indexOf('/') >= 0)) {
+        err = "only the IP or name, without http:// or :port (the port is prom_port)";
+        return false;
+      }
       if (v.length() >= d.size) {
         err = "too long (max " + String((int)d.size - 1) + " characters)";
         return false;
