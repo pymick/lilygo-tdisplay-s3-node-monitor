@@ -6,6 +6,7 @@
 #include "tz_list.h"
 #include "ui.h"
 #include "webcfg.h"
+#include "fwupdate.h"
 
 namespace {
 
@@ -249,6 +250,7 @@ void loop() {
   }
   if (s_stage == Stage::Saved && (int32_t)(now - s_restartAt) >= 0) {
     LOGF("[setup] restarting\n");
+    fwupdate::markGood();                // someone just used the hotspot
     delay(100);
     ESP.restart();
   }

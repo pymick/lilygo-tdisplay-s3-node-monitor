@@ -1594,7 +1594,7 @@ void redrawNow() {
   if (s_sprOk) render(millis());
 }
 
-void otaScreen(int pct, const char* msg) {
+void otaScreen(int pct, const char* msg, const char* cmd) {
   static int lastPct = -100;
   if (!s_sprOk) return;
   if (pct == lastPct && pct > 0 && pct < 100) return;
@@ -1603,7 +1603,7 @@ void otaScreen(int pct, const char* msg) {
   glass(4, 30, W - 8, 100, 10, pct < 0 ? COLOR_CRIT : 0, pct < 0 ? 1.6f : 1.0f);
   fMono();
   int x = textAt("$ ", 14, 42, COLOR_OK);
-  textAt("ota --flash firmware.bin", x, 42, COLOR_TEXT);
+  textAt(cmd, x, 42, COLOR_TEXT);
   dashes(14, W - 14, 56);
   text(msg, 14, 64, pct < 0 ? COLOR_CRIT : COLOR_MUTED);
   if (pct >= 0) {

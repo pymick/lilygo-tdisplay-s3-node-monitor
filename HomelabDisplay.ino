@@ -19,6 +19,7 @@
 //    portal.*        setup hotspot with QR code (WiFiManager)
 //    webcfg.*        settings page in your network, opened from the menu
 //    improv.*        Wi-Fi setup over USB from the browser installer (Improv Serial)
+//    fwupdate.*      firmware updates from GitHub, started from the settings page
 //    qr.*            QR codes for the screens above
 //
 //  The loop below never blocks: all network I/O happens in the background
@@ -36,6 +37,7 @@
 #include "portal.h"
 #include "webcfg.h"
 #include "improv.h"
+#include "fwupdate.h"
 
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
 #error "Use the esp32 core 2.0.14 (LilyGO's tested version; TFT_eSPI does not work on 3.x)"
@@ -51,6 +53,7 @@ void setup() {
   LOGF("\n[boot] homelab display v%s\n", FW_VERSION);
 
   cfg_store::begin();   // settings: saved on the device, else build defaults
+  fwupdate::begin();    // just updated? then this firmware still has to prove itself
   webcfg::begin();      // settings page: still open if a Save restarted us
   model::begin();
   ui::begin();          // shows the boot / orientation screen
@@ -64,6 +67,7 @@ void loop() {
   console::loop();              // settings commands and Improv packets over USB
   improv::loop();               // Wi-Fi set over USB: finish joining / scanning
   webcfg::loop();               // settings page, while it is open
+  fwupdate::loop();             // confirm a new firmware; install one the page asked for
   ui::handle(buttons::poll());  // button events
 
   // Upper button held: the menu (settings page, hotspot). Once per hold.

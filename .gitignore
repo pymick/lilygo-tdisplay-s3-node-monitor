@@ -20,3 +20,6 @@ tools/screensim/out-classic/
 
 # Temporary reference files
 _temp/
+
+# PlatformIO writes this while it builds the sketch (src_dir = .)
+*.ino.cpp

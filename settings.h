@@ -5,7 +5,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "1.7.0"
+#define FW_VERSION "1.8.0"
 
 // Board pins, checked against LilyGO's T-Display-S3 pin_config.h
 // (examples/*/pin_config.h) and the pin map in their README.
@@ -194,6 +194,19 @@ struct NodeAlias {
 #ifndef SETTINGS_OPEN_MS
   #define SETTINGS_OPEN_MS (15UL * 60UL * 1000UL)     // the settings page accepts changes this long
 #endif
+// Firmware updates from the settings page: where the latest official release
+// is described (written by the release workflow to GitHub Pages, next to the
+// browser installer). Release builds of a fork point at the fork's own page.
+// "" turns the update button off.
+#ifndef UPDATE_URL
+  #define UPDATE_URL "https://pymick.github.io/lilygo-tdisplay-s3-node-monitor/update.json"
+#endif
+#ifndef UPDATE_CONFIRM_MS
+  #define UPDATE_CONFIRM_MS 30000    // a new firmware counts as good after this long on Wi-Fi
+#endif
+#ifndef UPDATE_GIVE_UP_MS
+  #define UPDATE_GIVE_UP_MS (5UL * 60UL * 1000UL)     // ... else it goes back to the old one after this
+#endif
 #ifndef BOOT_SCREEN_MAX_MS
   #define BOOT_SCREEN_MAX_MS 20000   // leave the boot screen even without Wi-Fi
 #endif
@@ -215,20 +228,20 @@ struct NodeAlias {
   #define COLOR_TRACK RGB565(0x44, 0x44, 0x44)   // dashed dividers
 #endif
 #ifndef COLOR_OK
-  #define COLOR_OK RGB565(0x4A, 0xDE, 0x80)      // accent + healthy
+  #define COLOR_OK RGB565(0xC0, 0xFF, 0x00)      // accent + healthy
 #endif
 #ifndef COLOR_WARN
-  #define COLOR_WARN RGB565(0xFB, 0xBF, 0x24)
+  #define COLOR_WARN RGB565(0xFF, 0xB0, 0x00)
 #endif
 #ifndef COLOR_CRIT
-  #define COLOR_CRIT RGB565(0xF8, 0x71, 0x71)
+  #define COLOR_CRIT RGB565(0xFF, 0x28, 0x00)
 #endif
 // Soft colour blobs that glow through the glass panels, as 0xRRGGBB
 #ifndef GLOW_COLOR_1
-  #define GLOW_COLOR_1 0x0F3D2A                  // deep green, bottom left
+  #define GLOW_COLOR_1 0x000000                  // bottom left; 0x000000 = no blob
 #endif
 #ifndef GLOW_COLOR_2
-  #define GLOW_COLOR_2 0x231A45                  // muted violet, top right
+  #define GLOW_COLOR_2 0x000000                  // top right, e.g. 0x231A45 for violet
 #endif
 // 0 = flat panels without glass, glow and background blobs
 #ifndef GLASS_EFFECTS

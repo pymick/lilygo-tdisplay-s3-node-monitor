@@ -426,5 +426,10 @@ int main(int argc, char** argv) {
 
   g_shot = "16-ota-update";
   ui::otaScreen(63, "Receiving firmware");
+  // the longest messages fwupdate.cpp shows
+  g_shot = "37-update-from-github";
+  ui::otaScreen(42, "Downloading 1.10.0", "update --from github");
+  g_shot = "38-update-failed";
+  ui::otaScreen(-1, "Download has the wrong size, try again later", "update --from github");
   return 0;
 }

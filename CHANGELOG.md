@@ -3,6 +3,20 @@
 All notable changes to the firmware. Versions follow `FW_VERSION` in
 `settings.h`; each release on GitHub is tagged `v<version>`.
 
+## 1.8.0 - 2026-12-13
+
+- **Updates from the settings page.** *Check for updates* asks GitHub for the
+  latest release; *Install* downloads it over Wi-Fi and restarts, with the
+  progress on the display. Settings are kept, no cable needed.
+- Only official releases, only over HTTPS from the project's own release
+  page, checked against its size and MD5 before it is used.
+- A new version has to prove itself: if it crashes, or is not back on Wi-Fi
+  within 5 minutes, the display goes back to the version it had before, and
+  the settings page says so.
+- New default colours: lime, amber and red on plain black, without the
+  coloured glow behind the panels. (Set `GLOW_COLOR_1` / `GLOW_COLOR_2` in
+  `user_config.h` to bring the glow back.)
+
 ## 1.7.0 - 2026-12-13
 
 - **Wi-Fi setup on the installer page.** Right after installing, the

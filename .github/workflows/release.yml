@@ -9,6 +9,10 @@
 #    from the matching "## <version>" section of CHANGELOG.md,
 # 4. publishes the browser installer (web/index.html plus this firmware) to
 #    GitHub Pages. Pre-releases (tags with a dash, v1.6.0-beta.1) skip this.
+#    update.json there is what displays check for "Check for updates" on their
+#    settings page, so a pre-release never reaches them either. The firmware
+#    is built to look for it on this repository's own page (a fork updates
+#    from the fork).
 #
 # To redo a release, e.g. after a failed run: Actions > Release > Run workflow,
 # and pick the tag under "Use workflow from". Existing files are replaced.
@@ -88,6 +92,8 @@ jobs:
         run: pip install platformio
 
       - name: Build
+        env:
+          PLATFORMIO_BUILD_FLAGS: -DUPDATE_URL=\"https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/update.json\"
         run: pio run -e t-display-s3
 
       - name: Collect the files
@@ -100,6 +106,10 @@ jobs:
           cp "$b/firmware.bin" "release/homelab-display-$FW-firmware.bin"
           cp web/index.html site/
           cp "$b"/flasher/* site/
+          # the settings page links "What is new" to the release
+          jq --arg n "https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME" '. + {notes: $n}' \
+            site/update.json > update.json && mv update.json site/update.json
+          cat site/update.json
           ls -l release site
 
       - name: Create the GitHub Release

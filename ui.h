@@ -12,5 +12,6 @@ void handle(Btn e);                        // button event from buttons::poll()
 void openMenu();                           // upper button held: settings page / hotspot
 void loop();                               // redraw when something changed
 void redrawNow();                          // draw right away (before something that blocks)
-void otaScreen(int pct, const char* msg);  // pct < 0 = error
+void otaScreen(int pct, const char* msg,  // pct < 0 = error
+               const char* cmd = "ota --flash firmware.bin");
 }

@@ -17,6 +17,8 @@ HomelabDisplay/
   webcfg.cpp/.h          settings page in your network, opened from the menu
   webcfg_page.h          the settings page itself (HTML, CSS, JS)
   improv.cpp/.h          Wi-Fi setup over USB from the installer page (Improv Serial)
+  fwupdate.cpp/.h        firmware updates from GitHub, started from the settings page
+  update_roots.h         certificates the update download trusts (tools/certs/make_roots.py)
   qr.cpp/.h              QR codes for the screens
   tz_list.h              time zones offered on the setup and settings pages
   net.cpp/.h             Wi-Fi, reconnect watchdog, NTP, OTA
@@ -68,7 +70,9 @@ button is always "previous".
    in Chrome or Edge on a computer (Firefox, Safari and phones can't flash over USB).
 3. Connect the display by USB-C, click **Connect and install** and pick its port.
    - First install: tick **Erase device** when asked.
-   - Update: leave it unticked, and your settings are kept.
+   - Update: leave it unticked, and your settings are kept. (Once the
+     display is mounted, [updating from the settings page](#updating-the-firmware)
+     is easier.)
 4. After a fresh install, the page offers to **connect the display to
    Wi-Fi**: pick your network and enter its password. The display joins
    over the USB cable (Improv Serial), with no phone needed.
@@ -90,7 +94,7 @@ also has the firmware as files, for other tools:
 | File | Use |
 |---|---|
 | `homelab-display-<version>-factory.bin` | Fresh install with any ESP32 flashing tool, at offset `0x0`, e.g. `esptool.py --chip esp32s3 write_flash 0x0 homelab-display-1.5.0-factory.bin`. Blanks the settings. |
-| `homelab-display-<version>-firmware.bin` | Update over Wi-Fi, see [OTA](#later-updates-over-wi-fi-ota). Keeps the settings. |
+| `homelab-display-<version>-firmware.bin` | Update over Wi-Fi with your own tools, see [OTA](#later-updates-over-wi-fi-ota). Keeps the settings. |
 
 ## Building with PlatformIO (to change the code)
 
@@ -267,6 +271,27 @@ checks it directly (up or down, no stats).
 Wi-Fi and the static IP are not on the settings page: a wrong value there
 would cut the page off. Use the hotspot and the serial console for those.
 
+## Updating the firmware
+
+Open the settings page (hold the upper button 5 s, pick Settings, scan the
+code) and tap **Check for updates** at the bottom. If there is a newer
+release, tap **Install**. The display downloads it from GitHub, shows the
+progress and restarts, in about a minute. Your settings are kept, and the
+page reloads with the new version.
+
+- Only official releases are offered (no pre-releases), and only from this
+  project's release page on GitHub Pages, over HTTPS. The download is checked
+  against its size and MD5 before the display switches to it.
+- A new version has to prove itself. If it crashes, or is not back on Wi-Fi
+  within 5 minutes, the display goes back to the version it had before, and
+  the settings page says so.
+- The display needs internet access for this (only the check and the
+  download). Without it, update from a computer with the
+  [installer page](#install-from-your-browser-easiest), *Erase device*
+  unticked.
+- A firmware you built yourself is replaced by the official one. Settings
+  saved on the device stay; build defaults from your `user_config.h` don't.
+
 ## Settings
 
 Every setting below can be changed on the device, without building or
@@ -331,6 +356,9 @@ lists them).
 
 ## Later updates over Wi-Fi (OTA)
 
+For your own builds. Official releases are easier from the settings page,
+see [Updating the firmware](#updating-the-firmware).
+
 1. The display must be on the same network and subnet as your PC (mDNS).
 2. In Arduino IDE 2, open **Tools > Port**. Under *Network ports* it shows
    `homelab-display at 192.168.x.y`. Select it.
@@ -367,6 +395,11 @@ matches `FW_VERSION`, builds the firmware, creates the GitHub Release with
 the notes from the changelog, and puts the firmware on the installer page.
 A tag with a dash (`v1.6.0-beta.1`) becomes a pre-release and leaves the
 installer page alone.
+
+The installer page also gets `update.json` (version, size, MD5 of
+`firmware.bin`): once the Pages deploy is through, displays offer the new
+release under *Check for updates*. Release builds look for it on their own
+repository's page, so a fork's releases update the fork's displays.
 
 To try the installer page before releasing, build, copy `web/index.html`
 into `.pio/build/t-display-s3/flasher/`, and serve that folder locally:
@@ -468,6 +501,7 @@ Refresh intervals:
 | Display can't join Wi-Fi after a move | Hold the upper button 5 s, pick Hotspot (it is selected already when there is no Wi-Fi) and pick the new network. |
 | The settings page says "closed" | It only opens from the display, for 15 minutes: hold the upper button 5 s, pick Settings and scan the new code. An old bookmark or code doesn't work any more. |
 | The settings page doesn't load | Phone and display must be on the same network (not a guest Wi-Fi, not mobile data). Some routers keep Wi-Fi devices apart ("client isolation" / "AP isolation"): turn it off for this network. |
+| *Check for updates*: "Could not reach GitHub" | The display needs internet access for updates. A firewall or VLAN that keeps it local blocks this: update from a computer with the installer page instead. |
 | Wi-Fi never connects | The ESP32-S3 has 2.4 GHz only, so make sure the 2.4 GHz band is on. WPA3-only does not work, mixed WPA2/WPA3 does. Check the serial log. |
 | A setting has no effect | Over serial, settings apply after `reboot`. `get` shows "(changed, reboot to apply)" until then. The settings page restarts the display by itself. |
 | "MONITORING OFFLINE" but Prometheus runs | Open `http://<prom_host>:9090/api/v1/query?query=up` in a browser. Check the firewall on the Prometheus host. Check that `prom_job` matches `job_name`. |

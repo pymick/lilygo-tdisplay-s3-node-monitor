@@ -11,7 +11,7 @@ static const char WEBCFG_PAGE[] PROGMEM = R"HTML(<!DOCTYPE html>
 <meta name="robots" content="noindex">
 <title>Homelab Display settings</title>
 <style>
-:root{--line:#262626;--text:#e6e6e6;--muted:#8a8a8a;--ok:#4ade80;--warn:#fbbf24;--crit:#f87171}
+:root{--line:#262626;--text:#e6e6e6;--muted:#8a8a8a;--ok:#c0ff00;--warn:#ffb000;--crit:#ff2800}
 *{box-sizing:border-box}
 body{margin:0;background:#000;color:var(--text);font:15px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding-bottom:96px}
 header,main{max-width:640px;margin:0 auto;padding:0 12px}
@@ -56,7 +56,8 @@ button:disabled{opacity:.3;cursor:default}
 #bar{position:fixed;left:0;right:0;bottom:0;background:rgba(0,0,0,.94);border-top:1px solid var(--line);
  padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
 #bar div{max-width:640px;margin:0 auto;display:flex;gap:12px;align-items:center;justify-content:space-between}
-#save{background:var(--ok);color:#000;border:0;font-weight:bold}
+#save,button.go{background:var(--ok);color:#000;border:0;font-weight:bold}
+a{color:var(--ok)}
 #ov{position:fixed;inset:0;background:rgba(0,0,0,.92);display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:2em;z-index:9}
 #ov.on{display:flex}
 #ov i{width:3em;height:3em;margin-bottom:1.5em;border:.35em solid #333;border-top-color:var(--ok);border-radius:50%;animation:spin 1s linear infinite}
@@ -116,9 +117,17 @@ function el(tag, attrs) {
 }
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
-function api(path, body) {
+function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+
+// timeout (ms, optional): give up on a display that is busy or restarting
+function api(path, body, timeout) {
   var o = {cache: 'no-store', headers: {'X-Key': KEY}};
   if (body) { o.method = 'POST'; o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(body); }
+  if (timeout && window.AbortController) {
+    var ac = new AbortController();
+    o.signal = ac.signal;
+    setTimeout(function () { ac.abort(); }, timeout);
+  }
   return fetch(path, o).then(function (r) {
     if (r.status === 403) throw 'closed';
     return r.json().then(function (j) { if (!r.ok && !j.errors) throw 'error'; return j; });
@@ -336,11 +345,99 @@ function build() {
     m.appendChild(d);
     section('Advanced', 'Usually right as they are.', rest, d);
   }
+  m.appendChild(firmwareSection());
   m.appendChild(el('p', {class: 'sub', text: 'Wi-Fi is changed with the hotspot: on the display, hold the upper button ' +
-    'for 5 seconds and pick Hotspot. Firmware ' + S.fw + '.'}));
+    'for 5 seconds and pick Hotspot.'}));
   if (W.nodes) { buildRows(); tidy(); drawRows(); }
   $('bar').style.display = '';
   update();
+}
+
+// ---- firmware updates ----------------------------------------------------------
+// The display asks GitHub for the latest official release and installs it
+// itself; this page only says "check" and "install".
+function firmwareSection() {
+  var out = el('div');
+  var s = el('section', {id: 'fw'}, el('h2', {text: 'Firmware'}), el('p', {class: 'note', text: 'This is version ' + S.fw + '.'}), out);
+  if (!S.update) return s;                       // updates are off in this build
+  if (S.update.back) out.appendChild(el('p', {class: 'err', text: S.update.back + ' was installed but did not start ' +
+    'properly, so the display went back to ' + S.fw + '.'}));
+  if (S.update.err) out.appendChild(el('p', {class: 'err', text: 'The last update stopped: ' + S.update.err + '.'}));
+  var check = el('button', {text: 'Check for updates'});
+  s.appendChild(el('p', {}, check));
+  check.onclick = function () {
+    check.disabled = true; check.textContent = 'Asking GitHub...';
+    api('/api/update', null, 20000).then(function (j) {
+      out.innerHTML = '';
+      check.textContent = 'Check again';
+      if (!j.ok) { out.appendChild(el('p', {class: 'err', text: j.error + '.'})); return; }
+      if (!j.newer) {
+        out.appendChild(el('p', {text: j.latest === j.current ? 'Up to date: ' + j.latest + ' is the latest release.' :
+          'This version is newer than the latest release (' + j.latest + ').'}));
+        return;
+      }
+      var notes = /^https:\/\//.test(j.notes || '') ?
+        el('a', {href: j.notes, target: '_blank', rel: 'noopener', text: 'What is new'}) : null;
+      out.appendChild(el('p', {}, document.createTextNode(j.latest + ' is available. '), notes));
+      out.appendChild(el('p', {}, el('button', {class: 'go', text: 'Install ' + j.latest,
+        onclick: function () { install(j.latest); }})));
+      out.appendChild(el('p', {class: 'help', text: 'Settings are kept. The display downloads it from GitHub ' +
+        'and restarts, about a minute. If the new version does not start properly, it goes back to this one.'}));
+      check.style.display = 'none';
+    }).catch(function (e) {
+      if (e === 'closed') return closed();
+      out.innerHTML = '';
+      out.appendChild(el('p', {class: 'err', text: 'The display did not answer.'}));
+      check.textContent = 'Try again';
+    }).then(function () { check.disabled = false; });
+  };
+  return s;
+}
+
+function install(ver) {
+  for (var k in W) if (W[k].changed()) {
+    if (!confirm('Your unsaved changes will be lost. Update anyway?')) return;
+    break;
+  }
+  busy = true; update();
+  var from = S.fw;
+  overlay('Installing ' + esc(ver) + '...<br>The display shows the download and restarts by itself. ' +
+    'Keep it powered.');
+  api('/api/update', {}).then(function (j) {
+    if (!j.ok) { overlay(''); alert(j.error); return; }
+    for (var k in W) W[k].changed = function () { return false; };   // nothing to warn about any more
+    return waitUpdated(ver, from);
+  }).catch(function (e) {
+    overlay('');
+    if (e === 'closed') closed(); else alert('The display did not answer. Is it still on the network?');
+  }).then(function () { busy = false; update(); });
+}
+
+// The display is busy downloading, then restarts: ask until it answers again
+function waitUpdated(ver, from) {
+  var tries = 0;
+  function attempt() {
+    return api('/api/state', null, 4000).then(function (s) {
+      if (s.fw === from && !(s.update && (s.update.err || s.update.back))) {
+        if (++tries > 80) return slow();
+        return sleep(3000).then(attempt);        // answered before the download began
+      }
+      S = s; closesAt = Date.now() + s.left * 1000; build(); tick();
+      if (s.fw === ver) {
+        overlay('Updated to ' + esc(ver) + ' ✓', true);
+        setTimeout(function () { overlay(''); }, 2500);
+      } else {
+        overlay('');                               // the Firmware section says what went wrong
+        $('fw').scrollIntoView({block: 'center'});
+      }
+    }, function (e) {
+      if (e === 'closed') { overlay(''); closed(); return; }
+      if (++tries > 80) return slow();
+      return sleep(3000).then(attempt);
+    });
+  }
+  function slow() { overlay('The display has not come back yet. Check it, then reload this page.', true); }
+  return sleep(5000).then(attempt);
 }
 
 function update() {

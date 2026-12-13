@@ -159,11 +159,12 @@ static const NodeAlias NODE_MAP[] = {
 #define COLOR_MUTED        RGB565(0x6B, 0x6B, 0x6B)   // labels, timestamps, meta
 #define COLOR_DIM          RGB565(0x3A, 0x3A, 0x3A)   // stale values, empty bar cells
 #define COLOR_TRACK        RGB565(0x44, 0x44, 0x44)   // dashed dividers
-#define COLOR_OK           RGB565(0x4A, 0xDE, 0x80)   // accent + healthy
-#define COLOR_WARN         RGB565(0xFB, 0xBF, 0x24)
-#define COLOR_CRIT         RGB565(0xF8, 0x71, 0x71)
-#define GLOW_COLOR_1       0x0F3D2A                   // blob behind the glass, 0xRRGGBB
-#define GLOW_COLOR_2       0x231A45
+#define COLOR_OK           RGB565(0xC0, 0xFF, 0x00)   // accent + healthy
+#define COLOR_WARN         RGB565(0xFF, 0xB0, 0x00)
+#define COLOR_CRIT         RGB565(0xFF, 0x28, 0x00)
+#define GLOW_COLOR_1       0x000000                   // blob behind the glass, 0xRRGGBB, 0 = none
+                                                      // (e.g. 0x0F3D2A green, 0x231A45 violet)
+#define GLOW_COLOR_2       0x000000
 #define GLASS_EFFECTS      1                          // 0 = flat panels
 #define PROMPT_USER        "admin"                    // top pill: "admin@homelab ~ status"
 #define PROMPT_HOST        "homelab"

@@ -9,6 +9,7 @@
 #include "net.h"
 #include "qr.h"
 #include "tz_list.h"
+#include "fwupdate.h"
 #include "webcfg_page.h"   // the page itself (HTML, CSS, JS in one string)
 
 namespace {
@@ -95,6 +96,11 @@ void handleState() {
   doc["fw"] = FW_VERSION;
   doc["host"] = cfg.hostname;
   doc["left"] = webcfg::openForMs() / 1000;
+  if (fwupdate::enabled()) {
+    JsonObject u = doc["update"].to<JsonObject>();
+    u["err"] = fwupdate::lastError();          // last install failed before the restart
+    u["back"] = fwupdate::rolledBack();        // installed, but did not work out
+  }
 
   JsonArray fields = doc["fields"].to<JsonArray>();
   for (size_t i = 0; i < cfg_store::count(); i++) {
@@ -201,6 +207,44 @@ void handleSave() {
   }
 }
 
+// GET: is there a newer release? (The display asks GitHub, 1-5 s.)
+void handleUpdateCheck() {
+  if (!authorized()) return;
+  noCache();
+  const fwupdate::Latest l = fwupdate::check();
+  JsonDocument res;
+  res["ok"] = l.ok;
+  res["current"] = FW_VERSION;
+  if (l.ok) {
+    res["latest"] = l.version;
+    res["newer"] = l.newer;
+    res["size"] = l.size;
+    if (l.notes.length()) res["notes"] = l.notes;
+  } else {
+    res["error"] = l.err;
+  }
+  String out;
+  serializeJson(res, out);
+  s_server->send(200, "application/json", out);
+}
+
+// POST: install what the last check found. Nothing to choose: always the
+// latest official release, from where UPDATE_URL says.
+void handleUpdateInstall() {
+  if (!authorized()) return;
+  noCache();
+  String err;
+  if (s_restartAt) err = "Restarting";
+  else fwupdate::install(err);
+  JsonDocument res;
+  res["ok"] = err.length() == 0;
+  if (err.length()) res["error"] = err;
+  else LOGF("[web] update requested\n");
+  String out;
+  serializeJson(res, out);
+  s_server->send(200, "application/json", out);
+}
+
 void startServer() {
   static const char* HEADERS[] = {"X-Key"};
   s_server = new WebServer(80);
@@ -208,6 +252,8 @@ void startServer() {
   s_server->on("/", HTTP_GET, handlePage);
   s_server->on("/api/state", HTTP_GET, handleState);
   s_server->on("/api/save", HTTP_POST, handleSave);
+  s_server->on("/api/update", HTTP_GET, handleUpdateCheck);
+  s_server->on("/api/update", HTTP_POST, handleUpdateInstall);
   s_server->on("/favicon.ico", HTTP_GET, []() { s_server->send(204); });
   s_server->onNotFound([]() { s_server->send(404, "text/plain", "not found"); });
   s_server->begin();
@@ -218,15 +264,6 @@ void stopServer() {
   s_server->stop();
   delete s_server;
   s_server = nullptr;
-}
-
-void restartNow() {
-  s_carry.magic = CARRY_MAGIC;
-  s_carry.leftMs = webcfg::openForMs();
-  memcpy(s_carry.key, s_key, sizeof(s_key));
-  LOGF("[web] restarting\n");
-  delay(100);
-  ESP.restart();
 }
 
 }  // namespace
@@ -273,7 +310,7 @@ void lock() {
 void loop() {
   if (!s_open) return;
   const uint32_t now = millis();
-  if (s_restartAt && (int32_t)(now - s_restartAt) >= 0) restartNow();
+  if (s_restartAt && (int32_t)(now - s_restartAt) >= 0) restartKeepingPage();
   if (now - s_openedAt >= s_openFor) {
     lock();
     return;
@@ -283,6 +320,18 @@ void loop() {
     if (!s_server) startServer();
   }
   if (s_server) s_server->handleClient();
+}
+
+void restartKeepingPage() {
+  if (s_open) {
+    s_carry.magic = CARRY_MAGIC;
+    s_carry.leftMs = openForMs();
+    memcpy(s_carry.key, s_key, sizeof(s_key));
+  }
+  fwupdate::markGood();   // someone is using the page: a new firmware works
+  LOGF("[web] restarting\n");
+  delay(100);
+  ESP.restart();
 }
 
 bool isOpen() { return s_open; }

@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include "cfg.h"
 #include "improv.h"
+#include "fwupdate.h"
 #include "portal.h"
 
 namespace {
@@ -100,6 +101,7 @@ void run(char* line) {
     portal::start(true);
   } else if (!strcmp(cmd, "reboot")) {
     Serial.println("rebooting");
+    fwupdate::markGood();
     Serial.flush();
     delay(100);
     ESP.restart();
