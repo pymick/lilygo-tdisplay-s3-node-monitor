@@ -238,7 +238,7 @@ password never ends up in git.
 | `prom_host`, `prom_port` | `PROM_HOST`, `PROM_PORT` | empty, `9090` | Prometheus, see [`deploy/README.md`](deploy/README.md) |
 | `prom_job` | `PROM_JOB` | `node` | job label of node_exporter (`node-exporter` for kube-prometheus-stack) |
 | `rate_window` | `PROM_RATE_WINDOW` | `2m` | rate() window, at least 4x the scrape interval |
-| `nodes` | `NODE_MAP` | empty | friendly names and rack order: `instance=name,instance=name`, with the `instance` labels exactly as Prometheus' Targets page shows them |
+| `nodes` | `NODE_MAP` | empty | own names and rack order (without it, machines are named after their hostname): `instance=name,instance=name`, with the `instance` labels exactly as Prometheus' Targets page shows them |
 | `net_regex`, `root_mount`, `temp_chips`, `exporter_port` | `NET_DEVICE_REGEX`, `ROOT_MOUNTPOINT`, `TEMP_CHIP_REGEX`, `NODE_EXPORTER_PORT` | see `settings.h` | which interfaces, filesystem and sensors are shown; port for direct checks |
 | `warn_pct`, `crit_pct` | `WARN_PCT`, `CRIT_PCT` | `70`, `90` | amber / red for CPU, RAM, disk |
 | `temp_warn`, `temp_crit`, `temp_bar_max` | `TEMP_WARN_C`, `TEMP_CRIT_C`, `TEMP_BAR_MAX_C` | `70`, `85`, `100` | the same for temperature (°C) |
@@ -290,9 +290,9 @@ ready-made setups for:
 
 1. Install node_exporter on it.
 2. Add it to Prometheus. The steps for each setup are in `deploy/README.md`.
-3. Within one refresh it shows up on the display at the end of the list. No
+3. Within one refresh it shows up on the display, named after its hostname. No
    reflash is needed, because nodes are discovered from Prometheus' `up` metric.
-4. For a friendly name and a fixed position, add it to the `nodes` setting
+4. For another name and a fixed position, add it to the `nodes` setting
    in rack order, then `reboot`. No reflash is needed.
 
 ### Moving Prometheus
@@ -369,6 +369,8 @@ Refresh intervals:
 | "MONITORING OFFLINE" but Prometheus runs | Open `http://<prom_host>:9090/api/v1/query?query=up` in a browser. Check the firewall on the Prometheus host. Check that `prom_job` matches `job_name`. |
 | "No nodes found - check prom_job" | `prom_job` differs from the job label in Prometheus: `"node"` for the Docker Compose setup, `"node-exporter"` for kube-prometheus-stack. See [`deploy/README.md`](deploy/README.md#checking-the-result). |
 | A machine shows twice | The `nodes` entry differs from the `instance` label: compare with the Targets page. |
+| A machine shows its IP, not its hostname | Two machines report the same hostname (e.g. several `raspberrypi`), so both keep their IP: rename one, or name them in `nodes`. Or node_exporter has no `node_uname_info` (uname collector off). |
+| A machine shows a random name like `3f2a9c1b7d4e` | node_exporter runs in a container and reports the container's hostname. Run it with the host network (as the compose file does), or name it in `nodes`. |
 | TEMP shows "--" | The machine exposes no sensor. This is normal for VMs and containers. Adjust `temp_chips` if a sensor exists under another chip name. |
 | Network rates too low or 0 | The interface name doesn't match `net_regex` (default `en.*\|eth.*\|wl.*`). Find the name with `node_network_receive_bytes_total` in Prometheus. |
 | Disk "--" | Root is not reported as `/`. In Docker, run node_exporter with `--path.rootfs=/host`, as the compose file does (kube-prometheus-stack already does this). Or change `root_mount`. |

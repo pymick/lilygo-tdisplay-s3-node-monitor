@@ -81,7 +81,8 @@
 // ------------------------------------------------------- Nodes / rack order --
 // Nodes are discovered automatically from Prometheus' `up` metric, so a new
 // machine appears on its own once Prometheus scrapes it. Use this map to:
-//   * give a machine a friendly name, and
+//   * give a machine another name (without one, it is named after its
+//     hostname, from node_exporter), and
 //   * fix the display order (= order of this list, rack top to bottom).
 // Machines not listed here are shown after the listed ones, sorted by name.
 //

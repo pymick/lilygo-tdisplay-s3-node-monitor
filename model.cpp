@@ -20,6 +20,14 @@ bool aliasMatches(const char* alias, const char* instance) {
   return strncmp(alias, instance, n) == 0 && instance[n] == ':';
 }
 
+// Name without a node map entry or hostname: the host part of the instance
+// ("192.168.1.10:9100" -> "192.168.1.10")
+void defaultName(const char* instance, char* out, size_t size) {
+  strlcpy(out, instance, size);
+  char* colon = strrchr(out, ':');
+  if (colon && !strchr(out, ']')) *colon = '\0';
+}
+
 int sortKey(const Node& n) { return n.rackPos >= 0 ? n.rackPos : 10000; }
 
 bool before(const Node& a, const Node& b) {
@@ -50,11 +58,7 @@ void initNode(Node& n, const char* instance) {
       break;
     }
   }
-  if (n.rackPos < 0) {             // no alias: show the host part of the instance
-    strlcpy(n.name, instance, sizeof(n.name));
-    char* colon = strrchr(n.name, ':');
-    if (colon && !strchr(n.name, ']')) *colon = '\0';
-  }
+  if (n.rackPos < 0) defaultName(instance, n.name, sizeof(n.name));
   n.state = NodeState::Unknown;
   n.cpu = n.mem = n.disk = n.temp = NAN;
   n.load1 = n.load5 = n.load15 = n.cores = NAN;
@@ -77,8 +81,9 @@ void begin() {
     if (cfg.nodeMap[i].instance[0]) ensure(cfg.nodeMap[i].instance);
   }
 
-  // 2. Machines discovered earlier, so they are known even if Prometheus is
-  //    down right after a reboot of the display.
+  // 2. Machines discovered earlier, so they are known (with their hostnames)
+  //    even if Prometheus is down right after a reboot of the display.
+  //    One line per machine: "instance" or "instance<TAB>hostname".
   Preferences prefs;
   if (prefs.begin("homelab", true)) {
     s_savedList = prefs.getString("nodes", "");
@@ -88,8 +93,11 @@ void begin() {
   while (start < (int)s_savedList.length()) {
     int end = s_savedList.indexOf('\n', start);
     if (end < 0) end = s_savedList.length();
-    String inst = s_savedList.substring(start, end);
-    if (inst.length()) ensure(inst.c_str());
+    String line = s_savedList.substring(start, end);
+    const int tab = line.indexOf('\t');
+    String inst = tab < 0 ? line : line.substring(0, tab);
+    if (inst.length() && ensure(inst.c_str()) >= 0 && tab >= 0)
+      setHostname(inst.c_str(), line.substring(tab + 1).c_str());
     start = end + 1;
   }
   LOGF("[model] %d nodes known at boot\n", s_model.count);
@@ -132,6 +140,31 @@ int ensure(const char* instance) {
   s_model.version++;
   LOGF("[model] added node %s\n", instance);
   return find(instance);
+}
+
+void shortHostname(const char* host, char* out, size_t size) {
+  strlcpy(out, host, size);
+  bool ip = true;                        // an IPv4 address stays whole
+  for (const char* p = out; *p; p++)
+    if (!isdigit((unsigned char)*p) && *p != '.') ip = false;
+  char* dot = strchr(out, '.');
+  if (!ip && dot && dot != out) *dot = '\0';
+}
+
+bool setHostname(const char* instance, const char* host) {
+  const int idx = find(instance);
+  if (idx < 0) return false;
+  Node& n = s_model.nodes[idx];
+  if (n.rackPos >= 0) return false;      // named in the node map: that name wins
+  char name[sizeof(n.name)];
+  if (host && host[0]) shortHostname(host, name, sizeof(name));
+  else defaultName(instance, name, sizeof(name));
+  if (strcmp(n.name, name) == 0) return false;
+  LOGF("[model] %s is now shown as \"%s\"\n", instance, name);
+  strlcpy(n.name, name, sizeof(n.name));
+  sortNodes();                           // discovered machines are sorted by name
+  s_model.version++;
+  return true;
 }
 
 void removeAt(int idx) {
@@ -200,6 +233,12 @@ void saveDiscovered() {
     const Node& n = s_model.nodes[i];
     if (n.rackPos >= 0) continue;          // node map entries need no saving
     list += n.instance;
+    char plain[sizeof(n.name)];
+    defaultName(n.instance, plain, sizeof(plain));
+    if (strcmp(n.name, plain) != 0) {      // named after its hostname
+      list += '\t';
+      list += n.name;
+    }
     list += '\n';
   }
   unlock();

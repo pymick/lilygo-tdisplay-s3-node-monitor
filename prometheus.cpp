@@ -14,8 +14,9 @@
 //    $CHIPS  temp_chips           hwmon chips that are the CPU temperature
 //
 //  Adding a machine: install node_exporter on it and add it to the `node`
-//  job in prometheus.yml. It shows up on the display within one refresh. Add
-//  it to the `nodes` setting for a friendly name and a fixed position.
+//  job in prometheus.yml. It shows up on the display within one refresh,
+//  named after its hostname. Add it to the `nodes` setting for another name
+//  and a fixed position.
 //
 //  Paste any of these queries (with the placeholders replaced) into the
 //  Prometheus web UI (http://<prometheus>:9090/graph) to see what the display
@@ -39,6 +40,13 @@ namespace {
 // scrape worked, 0 if it failed. Its `instance` labels are the list of
 // machines, and its value is the up/down state.
 const char* const Q_UP = R"Q(up{job="$JOB"})Q";
+
+// --- names -------------------------------------------------------------------
+// node_uname_info is always 1; its `nodename` label is the machine's hostname
+// (`uname -n`). Machines without a name in the `nodes` setting are shown with
+// it. Asked at start, when a machine appears, and every NAMES_EVERY_MS.
+const char* const Q_NAMES = R"Q(node_uname_info{job="$JOB"})Q";
+const uint32_t NAMES_EVERY_MS = 10UL * 60UL * 1000UL;
 
 // --- per-node metrics ----------------------------------------------------------
 struct MetricDef {
@@ -98,7 +106,11 @@ const size_t METRIC_COUNT = sizeof(METRICS) / sizeof(METRICS[0]);
 // -----------------------------------------------------------------------------
 
 String s_upQuery;
+String s_namesQuery;
 String s_metricQueries[METRIC_COUNT];
+
+bool s_namesNow = true;
+uint32_t s_namesAt = 0;
 
 volatile bool s_refreshNow = true;
 volatile bool s_sparkNow = true;
@@ -258,6 +270,46 @@ QResult instantQuery(const String& promql) {
   return QResult::Ok;
 }
 
+// Hostnames -> node names. Two machines with the same hostname (e.g. several
+// "raspberrypi") both keep their IP, so they can be told apart.
+// true if a shown name changed.
+bool namesCycle() {
+  JsonDocument filter;
+  filter["status"] = true;
+  filter["error"] = true;
+  filter["data"]["result"][0]["metric"]["instance"] = true;
+  filter["data"]["result"][0]["metric"]["nodename"] = true;
+
+  JsonDocument doc(&s_alloc);
+  if (getJson("/api/v1/query?query=" + urlEncode(s_namesQuery), filter, doc) != QResult::Ok)
+    return false;                             // logged; the metric queries notice an outage
+
+  struct Name {
+    char instance[64];
+    char name[sizeof(Node::name)];
+  };
+  static Name names[MAX_SAMPLES];
+  int count = 0;
+  for (JsonObject res : doc["data"]["result"].as<JsonArray>()) {
+    const char* inst = res["metric"]["instance"] | "";
+    if (!inst[0] || count >= MAX_SAMPLES) continue;
+    strlcpy(names[count].instance, inst, sizeof(names[count].instance));
+    model::shortHostname(res["metric"]["nodename"] | "", names[count].name, sizeof(names[count].name));
+    count++;
+  }
+
+  bool changed = false;
+  ModelLock lock;
+  for (int i = 0; i < count; i++) {
+    bool shared = false;
+    for (int j = 0; j < count && !shared; j++)
+      shared = j != i && strcmp(names[i].name, names[j].name) == 0 &&
+               strcmp(names[i].instance, names[j].instance) != 0;
+    if (model::setHostname(names[i].instance, shared ? "" : names[i].name)) changed = true;
+  }
+  return changed;
+}
+
 void onPromFailure() {
   if (s_promFails < 255) s_promFails++;
   if (s_promFails < PROM_FAILS_BEFORE_OFFLINE) return;
@@ -282,7 +334,7 @@ void instantCycle() {
   const bool wasOnline = s_promOnline;
   s_promFails = 0;
   s_promOnline = true;
-  if (!wasOnline) s_sparkNow = true;          // fill the sparklines after an outage
+  if (!wasOnline) s_sparkNow = s_namesNow = true;   // fill in again after an outage
 
   bool listChanged = false;
   {
@@ -322,6 +374,11 @@ void instantCycle() {
     m.promLastOkMs = now;
     m.promLastOkEpoch = model::timeValid() ? time(nullptr) : 0;
     m.version++;
+  }
+  if (listChanged || s_namesNow || millis() - s_namesAt >= NAMES_EVERY_MS) {
+    s_namesNow = false;
+    s_namesAt = millis();
+    if (namesCycle()) listChanged = true;     // saved with the list
   }
   if (listChanged) model::saveDiscovered();
 
@@ -478,6 +535,7 @@ namespace prom {
 
 void begin() {
   s_upQuery = expand(Q_UP);
+  s_namesQuery = expand(Q_NAMES);
   for (size_t i = 0; i < METRIC_COUNT; i++) s_metricQueries[i] = expand(METRICS[i].promql);
   LOGF("[prom] %s:%d, job \"%s\", %u metric queries\n", cfg.promHost, cfg.promPort, cfg.promJob,
        (unsigned)METRIC_COUNT);

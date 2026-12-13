@@ -14,7 +14,7 @@ enum class PromState : uint8_t { Unknown, Online, Offline };
 
 struct Node {
   char instance[64];          // Prometheus `instance` label, the node's key
-  char name[24];              // friendly name (node map) or host part of instance
+  char name[24];              // node map name, else hostname, else host part of instance
   int16_t rackPos;            // index in the node map, -1 = auto-discovered
 
   NodeState state;            // confirmed state (debounced)
@@ -52,6 +52,11 @@ Model& m();                        // only while holding the lock
 int find(const char* instance);    // index or -1
 int ensure(const char* instance);  // find or add (keeps list sorted); -1 if full
 void removeAt(int idx);
+// Name a discovered machine after its hostname, cut at the first dot
+// ("worker-01.lan" -> "worker-01"). Empty = back to the IP. Machines in the
+// node map keep their name. true if the shown name changed (list re-sorted).
+bool setHostname(const char* instance, const char* host);
+void shortHostname(const char* host, char* out, size_t size);
 void observe(Node& n, bool reachable, uint32_t nowMs);  // feed one up/down check
 
 bool anyUnackedDown();             // should the alert screen be shown?
