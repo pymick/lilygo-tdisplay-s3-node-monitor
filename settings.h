@@ -5,7 +5,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "1.8.0"
+#define FW_VERSION "1.8.1"
 
 // Board pins, checked against LilyGO's T-Display-S3 pin_config.h
 // (examples/*/pin_config.h) and the pin map in their README.

@@ -414,13 +414,17 @@ function install(ver) {
 }
 
 // The display is busy downloading, then restarts: ask until it answers again
+// Then the new version is on probation: it counts once it has run on Wi-Fi
+// for a bit (or the display goes back to the old one, and says so).
 function waitUpdated(ver, from) {
   var tries = 0;
   function attempt() {
     return api('/api/state', null, 4000).then(function (s) {
-      if (s.fw === from && !(s.update && (s.update.err || s.update.back))) {
-        if (++tries > 80) return slow();
-        return sleep(3000).then(attempt);        // answered before the download began
+      var u = s.update || {};
+      if (s.fw === from && !u.err && !u.back) return again();   // answered before the download began
+      if (s.fw === ver && u.trial) {
+        overlay('Installed ' + esc(ver) + '.<br>Making sure it runs well, about 30 seconds...');
+        return again();
       }
       S = s; closesAt = Date.now() + s.left * 1000; build(); tick();
       if (s.fw === ver) {
@@ -432,10 +436,10 @@ function waitUpdated(ver, from) {
       }
     }, function (e) {
       if (e === 'closed') { overlay(''); closed(); return; }
-      if (++tries > 80) return slow();
-      return sleep(3000).then(attempt);
+      return again();                              // busy downloading, or restarting
     });
   }
+  function again() { return ++tries > 150 ? slow() : sleep(3000).then(attempt); }
   function slow() { overlay('The display has not come back yet. Check it, then reload this page.', true); }
   return sleep(5000).then(attempt);
 }

@@ -32,6 +32,13 @@ struct Carry {
 };
 const uint32_t CARRY_MAGIC = 0x57454231;   // "WEB1"
 RTC_NOINIT_ATTR Carry s_carry;
+bool s_armed = false;            // s_carry kept up to date for a crash (new firmware on probation)
+
+void arm() {
+  s_carry.magic = CARRY_MAGIC;
+  s_carry.leftMs = webcfg::openForMs();
+  memcpy(s_carry.key, s_key, sizeof(s_key));
+}
 
 // Settings the page shows. Wi-Fi and the static IP stay off it: a wrong
 // value there cuts the page off (the hotspot and the serial console do those).
@@ -100,6 +107,7 @@ void handleState() {
     JsonObject u = doc["update"].to<JsonObject>();
     u["err"] = fwupdate::lastError();          // last install failed before the restart
     u["back"] = fwupdate::rolledBack();        // installed, but did not work out
+    u["trial"] = fwupdate::onProbation();      // new, not confirmed yet
   }
 
   JsonArray fields = doc["fields"].to<JsonArray>();
@@ -271,7 +279,12 @@ void stopServer() {
 namespace webcfg {
 
 void begin() {
-  const bool carried = s_carry.magic == CARRY_MAGIC && esp_reset_reason() == ESP_RST_SW &&
+  // After Save or an update: a software restart. After an update that crashed
+  // and was rolled back (fwupdate.*): a crash, and the phone should still
+  // hear about it.
+  const esp_reset_reason_t why = esp_reset_reason();
+  const bool crashed = why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT;
+  const bool carried = s_carry.magic == CARRY_MAGIC && (why == ESP_RST_SW || (crashed && fwupdate::rolledBack()[0])) &&
                        s_carry.leftMs > 0 && s_carry.leftMs <= SETTINGS_OPEN_MS;
   if (carried) {
     memcpy(s_key, s_carry.key, sizeof(s_key));
@@ -308,6 +321,15 @@ void lock() {
 }
 
 void loop() {
+  // A new firmware may still crash and be rolled back: keep the page's key
+  // where the old firmware will find it. Until it is confirmed.
+  if (s_open && fwupdate::onProbation()) {
+    arm();
+    s_armed = true;
+  } else if (s_armed) {
+    s_carry.magic = 0;
+    s_armed = false;
+  }
   if (!s_open) return;
   const uint32_t now = millis();
   if (s_restartAt && (int32_t)(now - s_restartAt) >= 0) restartKeepingPage();
@@ -323,12 +345,8 @@ void loop() {
 }
 
 void restartKeepingPage() {
-  if (s_open) {
-    s_carry.magic = CARRY_MAGIC;
-    s_carry.leftMs = openForMs();
-    memcpy(s_carry.key, s_key, sizeof(s_key));
-  }
   fwupdate::markGood();   // someone is using the page: a new firmware works
+  if (s_open) arm();
   LOGF("[web] restarting\n");
   delay(100);
   ESP.restart();

@@ -3,6 +3,13 @@
 All notable changes to the firmware. Versions follow `FW_VERSION` in
 `settings.h`; each release on GitHub is tagged `v<version>`.
 
+## 1.8.1 - 2026-12-13
+
+- After an update the settings page waits until the new version counts as
+  good (about 30 seconds on Wi-Fi) before it says *Updated*.
+- If a new version crashes and the display goes back to the old one, the
+  settings page stays open and says so, instead of showing "closed".
+
 ## 1.8.0 - 2026-12-13
 
 - **Updates from the settings page.** *Check for updates* asks GitHub for the

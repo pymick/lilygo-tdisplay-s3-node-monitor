@@ -31,6 +31,7 @@ void markGood();       // before a restart someone asked for: a new firmware tha
                        // this far works (else that restart would undo the update)
 
 bool enabled();        // UPDATE_URL set
+bool onProbation();    // new firmware, not confirmed yet
 const char* lastError();    // last install that failed before the restart, "" = none
 const char* rolledBack();   // version that was installed but did not work out, "" = none
 int compareVersions(const char* a, const char* b);   // <0, 0, >0

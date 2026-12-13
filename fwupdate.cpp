@@ -229,6 +229,7 @@ void loop() {
 void markGood() { confirm("restart by hand"); }
 
 bool enabled() { return UPDATE_URL[0] != '\0'; }
+bool onProbation() { return s_probation; }
 
 Latest check() {
   Latest r;
@@ -303,6 +304,7 @@ bool install(String& err) {
     err = "Already installing";
     return false;
   }
+  s_rolledBack[0] = '\0';          // old news once a new install starts
   s_installAt = millis() + 500;    // let the answer reach the phone first
   if (!s_installAt) s_installAt = 1;
   return true;
