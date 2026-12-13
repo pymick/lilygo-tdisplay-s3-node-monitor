@@ -27,6 +27,11 @@ enum class Stage : uint8_t {
 void start(bool withTimeout);   // open the hotspot; withTimeout: close after a while if unused
 void loop();                    // call every loop() while active()
 bool active();
+// Wi-Fi set over USB instead (Improv, improv.*): the display shows the
+// attempt, and on success the hotspot closes without a restart.
+void usbJoining(const char* ssid);
+void usbJoinFailed();
+void close();
 Stage stage();
 bool phoneOn();                 // a phone is connected to the hotspot
 const char* apName();           // e.g. "HomelabDisplay-1A2B"

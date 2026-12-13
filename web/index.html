@@ -88,13 +88,24 @@
       <strong>RST</strong> button on its side.</li>
   </ol>
 
-  <h2>2. Set it up from your phone</h2>
-  <p>
-    After a fresh install the display shows a QR code. Scan it with your phone's camera to join the
-    display's own Wi-Fi network (<code>HomelabDisplay-XXXX</code>). The setup page opens: pick your
-    Wi-Fi, enter the address of your Prometheus and your time zone, and tap <em>Save</em>.
-    The display joins your network, restarts and shows your machines.
+  <h2>2. Connect it to your Wi-Fi</h2>
+  <ol>
+    <li>Right after installing, this page offers to connect the display to Wi-Fi. Pick your network
+      (2.4 GHz) and enter its password. The display joins in a few seconds.</li>
+    <li>Click <em>Visit device</em>: the display's settings page opens. Enter the address of your
+      Prometheus and your time zone, and tap <em>Save and restart</em>. Your machines appear.</li>
+  </ol>
+  <p class="hint">
+    Skipped it, or no Wi-Fi option showed up? The display also shows a QR code: scan it with your
+    phone to set it up from there.
     <a href="https://github.com/pymick/lilygo-tdisplay-s3-node-monitor#first-setup-from-your-phone">More details</a>
+  </p>
+
+  <h2>3. Later changes</h2>
+  <p>
+    Once the display is mounted, change everything from your phone: hold the upper button for
+    5 seconds, pick <em>Settings</em> and scan the code.
+    <a href="https://github.com/pymick/lilygo-tdisplay-s3-node-monitor#changing-settings-from-your-phone">More details</a>
   </p>
 
   <h2>If something goes wrong</h2>
@@ -107,8 +118,11 @@
       USB-C is on the right), press and release <strong>RST</strong>, release <strong>BOOT</strong>, then click the
       install button again. Close other programs that use the port (Arduino IDE, PlatformIO monitor).</dd>
     <dt>The picture is upside down</dt>
-    <dd>Normal when the board is mounted the other way round. Change the <code>rotation</code> setting:
-      see <a href="https://github.com/pymick/lilygo-tdisplay-s3-node-monitor#settings">Settings</a>.</dd>
+    <dd>Normal when the board is mounted the other way round. On the settings page, set
+      <em>Orientation</em> to the side where the USB-C port is.</dd>
+    <dt>The page shows the settings page as "closed"</dt>
+    <dd>It opens for 15 minutes at a time. Connect again here (<em>Visit device</em> opens it anew),
+      or on the display: hold the upper button for 5 seconds and pick <em>Settings</em>.</dd>
   </dl>
 
   <footer>

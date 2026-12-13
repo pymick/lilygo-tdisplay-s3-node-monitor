@@ -25,6 +25,7 @@ bool s_active = false;
 portal::Stage s_stage = portal::Stage::Waiting;
 bool s_connected = false;             // WiFiManager joined the chosen network
 bool s_phoneOn = false;
+bool s_usbJoin = false;               // the Wi-Fi attempt comes over USB (Improv), not from the page
 uint32_t s_startedAt = 0, s_timeoutMs = 0, s_restartAt = 0, s_lastPoll = 0;
 char s_ap[32];
 char s_ssid[33];
@@ -229,7 +230,7 @@ void loop() {
     if (on) s_startedAt = now;           // as WiFiManager: no timeout while a phone is on
   }
 
-  if (s_stage == Stage::Joining) {       // the attempt is over
+  if (s_stage == Stage::Joining && !s_usbJoin) {   // the attempt is over
     if (s_connected) {
       saveAll();
       s_stage = Stage::Saved;
@@ -251,6 +252,27 @@ void loop() {
     delay(100);
     ESP.restart();
   }
+}
+
+void usbJoining(const char* ssid) {
+  if (!s_active) return;
+  strlcpy(s_ssid, ssid, sizeof(s_ssid));
+  s_usbJoin = true;
+  s_stage = Stage::Joining;
+}
+
+void usbJoinFailed() {
+  if (!s_active) return;
+  s_usbJoin = false;
+  s_stage = Stage::Failed;
+}
+
+void close() {
+  if (!s_active) return;
+  s_active = false;                      // first, so loop() doesn't take this for a timeout
+  s_usbJoin = false;
+  s_wm->stopConfigPortal();              // hotspot off; a Wi-Fi connection stays up
+  LOGF("[setup] hotspot closed, on Wi-Fi now\n");
 }
 
 bool active() { return s_active; }

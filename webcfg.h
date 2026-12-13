@@ -5,7 +5,8 @@
 // SETTINGS_OPEN_MS and shows a QR code with its address. The address carries
 // a random key, made new each time the page is opened from closed; the page
 // only answers requests with that key. So a change needs someone who has seen
-// the display, with no password to remember.
+// the display, with no password to remember. A USB cable counts as being at
+// the display too: the browser installer's "Visit device" opens it (improv.*).
 //
 // Saving restarts the display to apply the settings (cfg never changes while
 // running). The page stays open across that restart, with the same key.

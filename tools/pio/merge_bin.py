@@ -38,6 +38,10 @@ def write_flasher(env, images, build_dir):
         "name": "Homelab Display",
         "version": fw_version(env),
         "new_install_prompt_erase": True,
+        # After installing, ESP Web Tools asks the firmware for Improv (Wi-Fi
+        # setup over USB). Give the restart and the USB port a little longer
+        # than the default 10 s.
+        "new_install_improv_wait_time": 15,
         "builds": [{"chipFamily": "ESP32-S3", "parts": parts}],
     }
     with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as f:

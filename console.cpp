@@ -1,6 +1,7 @@
 #include "console.h"
 #include <Arduino.h>
 #include "cfg.h"
+#include "improv.h"
 #include "portal.h"
 
 namespace {
@@ -107,23 +108,29 @@ void run(char* line) {
   }
 }
 
+void typed(uint8_t c) {
+  if (c == '\r' || c == '\n') {
+    if (s_len == 0) return;                   // empty line, or the \n after \r
+    s_line[s_len] = '\0';
+    s_len = 0;
+    run(s_line);
+  } else if (c == 8 || c == 127) {            // backspace
+    if (s_len) s_len--;
+  } else if (s_len < sizeof(s_line) - 1 && c >= 32) {
+    s_line[s_len++] = (char)c;
+  }
+}
+
 }  // namespace
 
 namespace console {
 
 void loop() {
   while (Serial.available() > 0) {
-    const int c = Serial.read();
-    if (c == '\r' || c == '\n') {
-      if (s_len == 0) continue;               // empty line, or the \n after \r
-      s_line[s_len] = '\0';
-      s_len = 0;
-      run(s_line);
-    } else if (c == 8 || c == 127) {          // backspace
-      if (s_len) s_len--;
-    } else if (s_len < sizeof(s_line) - 1 && c >= 32) {
-      s_line[s_len++] = (char)c;
-    }
+    // Improv packets (Wi-Fi setup from the browser installer) share the port
+    uint8_t pass[8];
+    const size_t n = improv::feed((uint8_t)Serial.read(), pass);
+    for (size_t i = 0; i < n; i++) typed(pass[i]);
   }
 }
 

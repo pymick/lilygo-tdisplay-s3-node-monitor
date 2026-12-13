@@ -16,6 +16,7 @@ HomelabDisplay/
   portal.cpp/.h          setup hotspot with QR code (WiFiManager)
   webcfg.cpp/.h          settings page in your network, opened from the menu
   webcfg_page.h          the settings page itself (HTML, CSS, JS)
+  improv.cpp/.h          Wi-Fi setup over USB from the installer page (Improv Serial)
   qr.cpp/.h              QR codes for the screens
   tz_list.h              time zones offered on the setup and settings pages
   net.cpp/.h             Wi-Fi, reconnect watchdog, NTP, OTA
@@ -68,8 +69,17 @@ button is always "previous".
 3. Connect the display by USB-C, click **Connect and install** and pick its port.
    - First install: tick **Erase device** when asked.
    - Update: leave it unticked, and your settings are kept.
-4. The display restarts and shows a QR code: continue with
-   [First setup](#first-setup-from-your-phone).
+4. After a fresh install, the page offers to **connect the display to
+   Wi-Fi**: pick your network and enter its password. The display joins
+   over the USB cable (Improv Serial), with no phone needed.
+5. Click **Visit device**. The display's settings page opens: enter your
+   Prometheus address and time zone and tap **Save and restart**. Done.
+
+Skipped the Wi-Fi step, or it didn't show up? The display shows a QR code
+for setting it up from your phone instead: see
+[First setup from your phone](#first-setup-from-your-phone). Connecting with
+the installer page later works too: it offers *Visit device* (which opens the
+settings page for 15 minutes, as the menu does) and *Change Wi-Fi*.
 
 No build tools are needed. If connecting fails, hold **BOOT**, press and
 release **RST**, release **BOOT**, and try again.
@@ -194,8 +204,10 @@ the `static_ip`, `gateway` and `subnet` settings.
 
 ## First setup from your phone
 
-When no Wi-Fi is set up, the display opens its own Wi-Fi network
-(`HomelabDisplay-XXXX`) and shows a QR code.
+At a computer, the installer page sets up Wi-Fi right after installing (see
+[above](#install-from-your-browser-easiest)). Without that: when no Wi-Fi is
+set up, the display opens its own Wi-Fi network (`HomelabDisplay-XXXX`) and
+shows a QR code.
 
 1. Scan the QR code with your phone's camera and join the network it offers.
    If nothing happens, join `HomelabDisplay-XXXX` in your phone's Wi-Fi
@@ -243,7 +255,8 @@ carries a key that is new each time (`?k=K7PX2M`); requests without it are
 refused, so someone has to have seen the display to change anything. On a
 computer, type the address shown under the QR code. Saving keeps the page
 open across the restart; after 15 minutes it closes and the next change
-needs a new code.
+needs a new code. A USB cable counts as being at the display too: *Visit
+device* on the installer page opens the page the same way.
 
 Machines appear on the page by themselves once Prometheus scrapes them. Give
 one a name to pin it: named machines come first, in the order you set with

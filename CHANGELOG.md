@@ -3,6 +3,17 @@
 All notable changes to the firmware. Versions follow `FW_VERSION` in
 `settings.h`; each release on GitHub is tagged `v<version>`.
 
+## 1.7.0 - 2026-12-13
+
+- **Wi-Fi setup on the installer page.** Right after installing, the
+  installer asks for your Wi-Fi and sends it to the display over the USB
+  cable (Improv Serial). *Visit device* then opens the settings page for
+  Prometheus and the time zone. A first setup at a computer needs no phone.
+- Connecting with the installer page later offers *Visit device* (opens the
+  settings page for 15 minutes, like the menu) and *Change Wi-Fi*.
+- The setup hotspot and the QR code stay for setups without a computer and
+  for moving to a new network.
+
 ## 1.6.0 - 2026-12-13
 
 - **Settings page for your phone.** Hold the upper button for 5 seconds: a

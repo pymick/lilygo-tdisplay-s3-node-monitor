@@ -18,6 +18,7 @@
 //    buttons.*       debounced short / long press
 //    portal.*        setup hotspot with QR code (WiFiManager)
 //    webcfg.*        settings page in your network, opened from the menu
+//    improv.*        Wi-Fi setup over USB from the browser installer (Improv Serial)
 //    qr.*            QR codes for the screens above
 //
 //  The loop below never blocks: all network I/O happens in the background
@@ -34,6 +35,7 @@
 #include "ui.h"
 #include "portal.h"
 #include "webcfg.h"
+#include "improv.h"
 
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
 #error "Use the esp32 core 2.0.14 (LilyGO's tested version; TFT_eSPI does not work on 3.x)"
@@ -59,7 +61,8 @@ void setup() {
 
 void loop() {
   net::loop();                  // reconnect watchdog, OTA
-  console::loop();              // settings commands over serial
+  console::loop();              // settings commands and Improv packets over USB
+  improv::loop();               // Wi-Fi set over USB: finish joining / scanning
   webcfg::loop();               // settings page, while it is open
   ui::handle(buttons::poll());  // button events
 

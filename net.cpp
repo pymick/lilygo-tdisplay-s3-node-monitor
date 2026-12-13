@@ -6,6 +6,7 @@
 #include "prometheus.h"
 #include "ui.h"
 #include "portal.h"
+#include "improv.h"
 
 namespace {
 
@@ -108,6 +109,10 @@ void loop() {
   if (portal::active()) {                          // setup hotspot: it owns the Wi-Fi
     portal::loop();
     return;
+  }
+  if (improv::busy()) {                            // joining a network set over USB:
+    s_wasConnected = false;                        // no retries now, and afterwards
+    return;                                        // treat it as a fresh connection (OTA, mDNS)
   }
   const uint32_t now = millis();
   const bool up = WiFi.status() == WL_CONNECTED;
