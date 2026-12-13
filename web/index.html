@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Homelab Display: install the firmware</title>
+<meta name="description" content="Install the Homelab Display firmware on a LilyGO T-Display-S3 from your browser.">
+<!-- ESP Web Tools: flashes the board over USB from the browser (Web Serial) -->
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+  :root {
+    --bg: #0b0d10; --panel: #14181d; --line: #262c34; --text: #e6e9ed;
+    --muted: #8b949e; --ok: #b8f53d; --warn: #ffb020; --link: #6cb6ff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 720px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 { font: 600 1.7rem/1.2 var(--mono); margin: 0 0 6px; }
+  h1 .prompt { color: var(--ok); }
+  h2 { font-size: 1.1rem; margin: 36px 0 10px; }
+  p, li { color: var(--text); }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  .version { font-family: var(--mono); color: var(--ok); }
+  a { color: var(--link); }
+  code { font-family: var(--mono); font-size: .92em; background: var(--panel); padding: 1px 5px; border-radius: 4px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; }
+  ol, ul { padding-left: 1.3em; margin: 8px 0; }
+  li { margin: 6px 0; }
+  .install { text-align: center; padding: 28px 22px; }
+  .install button {
+    font: 600 1.05rem system-ui, sans-serif; color: #0b0d10; background: var(--ok);
+    border: 0; border-radius: 8px; padding: 12px 28px; cursor: pointer;
+  }
+  .install button:hover { filter: brightness(1.08); }
+  .install .hint { color: var(--muted); font-size: .92rem; margin: 14px 0 0; }
+  .notice { color: var(--warn); }
+  dt { font-weight: 600; margin-top: 14px; }
+  dd { margin: 4px 0 0; color: var(--text); }
+  footer { margin-top: 44px; color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1><span class="prompt">$</span> homelab-display install</h1>
+  <p class="sub">
+    Firmware for the LilyGO T-Display-S3 that shows your homelab machines from Prometheus.
+    Version <span class="version" id="version">…</span>
+  </p>
+
+  <div class="card">
+    <strong>You need</strong>
+    <ul>
+      <li>a LilyGO <strong>T-Display-S3</strong> (the non-touch version, 16 MB flash)</li>
+      <li>a USB-C cable that carries <em>data</em> (some cables only charge)</li>
+      <li><strong>Chrome or Edge</strong> on a desktop or laptop (Windows, macOS, Linux).
+        Firefox, Safari and phones can't flash over USB.</li>
+      <li>Prometheus with node_exporter on your machines.
+        <a href="https://github.com/pymick/lilygo-tdisplay-s3-node-monitor/blob/main/deploy/README.md">Setup guide</a></li>
+    </ul>
+  </div>
+
+  <h2>1. Install</h2>
+  <div class="card install">
+    <esp-web-install-button manifest="manifest.json">
+      <button slot="activate">Connect and install</button>
+      <span slot="unsupported" class="notice">
+        This browser can't flash over USB. Open this page in Chrome or Edge on a computer.
+      </span>
+      <span slot="not-allowed" class="notice">
+        Flashing needs a secure page: open it via https.
+      </span>
+    </esp-web-install-button>
+    <p class="hint">
+      Plug in the display, click the button and pick its port, usually
+      <code>USB JTAG/serial debug unit</code> or <code>ESP32-S3</code>.
+    </p>
+  </div>
+
+  <ol>
+    <li><strong>First install:</strong> tick <em>Erase device</em> when asked. This removes whatever was on the board before.</li>
+    <li><strong>Update:</strong> leave <em>Erase device</em> unticked. Your Wi-Fi and other settings are kept.</li>
+    <li>Installing takes about a minute. Don't unplug the display meanwhile.
+      When it's done, the display restarts by itself. If it stays dark, press the small
+      <strong>RST</strong> button on its side.</li>
+  </ol>
+
+  <h2>2. Set it up from your phone</h2>
+  <p>
+    After a fresh install the display shows a QR code. Scan it with your phone's camera to join the
+    display's own Wi-Fi network (<code>HomelabDisplay-XXXX</code>). The setup page opens: pick your
+    Wi-Fi, enter the address of your Prometheus and your time zone, and tap <em>Save</em>.
+    The display joins your network, restarts and shows your machines.
+    <a href="https://github.com/pymick/lilygo-tdisplay-s3-node-monitor#first-setup-from-your-phone">More details</a>
+  </p>
+
+  <h2>If something goes wrong</h2>
+  <dl>
+    <dt>No port shows up in the list</dt>
+    <dd>Try another USB cable: many only charge. Plug the display straight into the computer, not
+      into a hub or monitor. On Linux, your user may need to be in the <code>dialout</code> group.</dd>
+    <dt>Connecting or installing fails</dt>
+    <dd>Put the board into download mode: hold the <strong>BOOT</strong> button (the lower front button when
+      USB-C is on the right), press and release <strong>RST</strong>, release <strong>BOOT</strong>, then click the
+      install button again. Close other programs that use the port (Arduino IDE, PlatformIO monitor).</dd>
+    <dt>The picture is upside down</dt>
+    <dd>Normal when the board is mounted the other way round. Change the <code>rotation</code> setting:
+      see <a href="https://github.com/pymick/lilygo-tdisplay-s3-node-monitor#settings">Settings</a>.</dd>
+  </dl>
+
+  <footer>
+    <a href="https://github.com/pymick/lilygo-tdisplay-s3-node-monitor">Source code and documentation</a> ·
+    <a href="https://github.com/pymick/lilygo-tdisplay-s3-node-monitor/releases">All releases</a> ·
+    <a href="https://github.com/pymick/lilygo-tdisplay-s3-node-monitor/blob/main/CHANGELOG.md">Changelog</a><br>
+    Flashing in the browser by <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a>.
+  </footer>
+</main>
+<script>
+  fetch("manifest.json")
+    .then((r) => r.json())
+    .then((m) => { document.getElementById("version").textContent = m.version; })
+    .catch(() => { document.getElementById("version").textContent = "unknown"; });
+</script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+# Changelog
+
+All notable changes to the firmware. Versions follow `FW_VERSION` in
+`settings.h`; each release on GitHub is tagged `v<version>`.
+
+## 1.5.0 - 2026-12-13
+
+First public release.
+
+- **Install from the browser**: the
+  [installer page](https://pymick.github.io/lilygo-tdisplay-s3-node-monitor/)
+  flashes the firmware over USB from Chrome or Edge, no build tools needed.
+  An update keeps the settings.
+- Machines are named after their hostname (`node_uname_info` from
+  node_exporter, cut at the first dot) instead of their IP. Names in the
+  `nodes` setting still win. Machines that share a hostname keep their IP.
+- Hostnames are remembered across reboots, so they show even before
+  Prometheus answers.
+- Each release has `factory.bin` (fresh install with any ESP32 flashing tool;
+  blanks the settings) and `firmware.bin` (updates over Wi-Fi, OTA).
+
+## 1.4.1 - 2026-12-12
+
+- Setup page: a spinner while the Wi-Fi list loads and after *Save*. The
+  Wi-Fi list is scanned in the background, so it is usually ready at once.
+- Once a phone is on the setup hotspot, the display shows a second QR code
+  that opens the setup page, for phones that don't open it by themselves.
+- The display shows when it is joining the chosen Wi-Fi, and when that fails
+  (wrong password), with what to do next.
+
+## 1.4.0 - 2026-12-12
+
+- Setup from the phone: without Wi-Fi settings, or after holding the upper
+  button for 5 s, the display opens its own Wi-Fi hotspot and shows a QR code.
+  The setup page (WiFiManager) saves Wi-Fi, Prometheus and the time zone.
+
+## 1.3.0 - 2026-12-12
+
+- Settings are stored on the device (NVS) and changed over the serial console
+  (`help`, `get`, `set`, `unset`, `reset`, `reboot`), so one firmware fits
+  everyone. Build-time defaults moved from `config.h` to the optional
+  `user_config.h`.
+- PlatformIO build with pinned versions, and a GitHub Actions build on every
+  push.
+- `deploy/` examples for Prometheus with Docker Compose and Kubernetes
+  (kube-prometheus-stack).
+
+## Before 1.3.0
+
+Personal prototype: settings compiled in, built with the Arduino IDE only.

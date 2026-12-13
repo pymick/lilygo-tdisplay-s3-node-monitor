@@ -1,0 +1,138 @@
+# Publishes a release when a version tag is pushed:
+#
+#   git tag v1.5.0
+#   git push origin v1.5.0
+#
+# 1. checks that the tag matches FW_VERSION in settings.h,
+# 2. builds the generic firmware (user_config.h is never in the repository),
+# 3. creates the GitHub Release: factory.bin and firmware.bin, with the notes
+#    from the matching "## <version>" section of CHANGELOG.md,
+# 4. publishes the browser installer (web/index.html plus this firmware) to
+#    GitHub Pages. Pre-releases (tags with a dash, v1.6.0-beta.1) skip this.
+#
+# To redo a release, e.g. after a failed run: Actions > Release > Run workflow,
+# and pick the tag under "Use workflow from". Existing files are replaced.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write                       # create the release
+    outputs:
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - name: Only for version tags
+        if: github.ref_type != 'tag'
+        run: |
+          echo "::error::Run this workflow on a version tag (Use workflow from: v1.2.3), not on a branch."
+          exit 1
+
+      - uses: actions/checkout@v5
+
+      - name: Check the version
+        id: version
+        run: |
+          fw=$(grep -oP '#define FW_VERSION "\K[^"]+' settings.h)
+          if [ "v$fw" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match FW_VERSION \"$fw\" in settings.h"
+            exit 1
+          fi
+          echo "fw=$fw" >> "$GITHUB_OUTPUT"
+          case "$fw" in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac >> "$GITHUB_OUTPUT"
+
+      - name: Release notes from CHANGELOG.md
+        env:
+          FW: ${{ steps.version.outputs.fw }}
+          PAGE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: |
+          awk -v v="$FW" '/^## /{ if (found) exit; if ($2 == v) { found = 1; next } } found' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no section \"## $FW\""
+            exit 1
+          fi
+          cat >> notes.md <<EOF
+
+          ### Install
+
+          - **From the browser** (Chrome or Edge): $PAGE
+          - \`homelab-display-$FW-factory.bin\`: fresh install with any ESP32 flashing tool, at offset 0x0. Blanks the settings.
+          - \`homelab-display-$FW-firmware.bin\`: update over Wi-Fi (OTA). Keeps the settings.
+          EOF
+          cat notes.md
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Build
+        run: pio run -e t-display-s3
+
+      - name: Collect the files
+        env:
+          FW: ${{ steps.version.outputs.fw }}
+        run: |
+          b=.pio/build/t-display-s3
+          mkdir release site
+          cp "$b/factory.bin" "release/homelab-display-$FW-factory.bin"
+          cp "$b/firmware.bin" "release/homelab-display-$FW-firmware.bin"
+          cp web/index.html site/
+          cp "$b"/flasher/* site/
+          ls -l release site
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FW: ${{ steps.version.outputs.fw }}
+          PRE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+          else
+            flags=()
+            [ "$PRE" = "true" ] && flags+=(--prerelease)
+            gh release create "$GITHUB_REF_NAME" release/* --verify-tag \
+              --title "Homelab Display $FW" --notes-file notes.md "${flags[@]}"
+          fi
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+  # The installer page always serves the latest full release
+  pages:
+    needs: release
+    if: needs.release.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

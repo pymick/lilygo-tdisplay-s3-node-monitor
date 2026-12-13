@@ -25,6 +25,9 @@ HomelabDisplay/
   night_savers.h         night savers 2-4 (C++ ports of nightsavers/*.html)
   nightsavers/*.html     browser versions of savers 2-4, for trying out changes
   deploy/                server side: Docker Compose, Kubernetes (Helm / Flux)
+  web/index.html         browser installer page (GitHub Pages, ESP Web Tools)
+  tools/pio/merge_bin.py build step: factory.bin and the installer files
+  CHANGELOG.md           what changed in each version
 ```
 
 ## Hardware notes
@@ -54,7 +57,29 @@ If the screen is upside down, switch the `rotation` setting between 1 and 3
 (see [Settings](#settings)). The buttons follow automatically, so the upper
 button is always "previous".
 
-## Building with PlatformIO (recommended)
+## Install from your browser (easiest)
+
+1. Set up Prometheus and node_exporter first (see [Server side](#server-side)).
+2. Open the **[installer page](https://pymick.github.io/lilygo-tdisplay-s3-node-monitor/)**
+   in Chrome or Edge on a computer (Firefox, Safari and phones can't flash over USB).
+3. Connect the display by USB-C, click **Connect and install** and pick its port.
+   - First install: tick **Erase device** when asked.
+   - Update: leave it unticked, and your settings are kept.
+4. The display restarts and shows a QR code: continue with
+   [First setup](#first-setup-from-your-phone).
+
+No build tools are needed. If connecting fails, hold **BOOT**, press and
+release **RST**, release **BOOT**, and try again.
+
+Every [release](https://github.com/pymick/lilygo-tdisplay-s3-node-monitor/releases)
+also has the firmware as files, for other tools:
+
+| File | Use |
+|---|---|
+| `homelab-display-<version>-factory.bin` | Fresh install with any ESP32 flashing tool, at offset `0x0`, e.g. `esptool.py --chip esp32s3 write_flash 0x0 homelab-display-1.5.0-factory.bin`. Blanks the settings. |
+| `homelab-display-<version>-firmware.bin` | Update over Wi-Fi, see [OTA](#later-updates-over-wi-fi-ota). Keeps the settings. |
+
+## Building with PlatformIO (to change the code)
 
 [`platformio.ini`](platformio.ini) pins the esp32 core (2.0.14), TFT_eSPI and
 ArduinoJson, and contains all the board settings. You don't need to set
@@ -92,7 +117,8 @@ OTA_PASSWORD=your-ota-password pio run -e ota -t upload
 This uses `homelab-display.local`. If mDNS doesn't work on your network, add
 `--upload-port 192.168.x.y`. Each build also writes
 `.pio/build/t-display-s3/factory.bin`, a single image to flash at offset 0x0
-with any ESP32 flashing tool.
+with any ESP32 flashing tool (it blanks the settings), and
+`.pio/build/t-display-s3/flasher/`, the files for the browser installer.
 
 On Windows, keep the project in a short path (for example `C:\src\...`). The
 compiler fails with `CreateProcess: No such file or directory` when paths get
@@ -269,10 +295,33 @@ the tool that ships with the core:
     -i 192.168.x.y -p 3232 --auth=YOUR_OTA_PASSWORD -f HomelabDisplay.ino.bin
 ```
 
-To get the `.bin` file, use **Sketch > Export Compiled Binary**.
+To get the `.bin` file, download `homelab-display-<version>-firmware.bin`
+from the [releases](https://github.com/pymick/lilygo-tdisplay-s3-node-monitor/releases),
+or build your own with **Sketch > Export Compiled Binary**.
 
 Keep the board settings exactly as they were for the USB flash. A different
 partition scheme cannot be applied over OTA.
+
+## Making a release
+
+1. Set `FW_VERSION` in `settings.h`, and add a section `## <version> - <date>`
+   to [`CHANGELOG.md`](CHANGELOG.md). Commit and push.
+2. Tag the commit and push the tag:
+   ```
+   git tag v1.6.0
+   git push origin v1.6.0
+   ```
+
+The [Release workflow](.github/workflows/release.yml) checks that the tag
+matches `FW_VERSION`, builds the firmware, creates the GitHub Release with
+the notes from the changelog, and puts the firmware on the installer page.
+A tag with a dash (`v1.6.0-beta.1`) becomes a pre-release and leaves the
+installer page alone.
+
+To try the installer page before releasing, build, copy `web/index.html`
+into `.pio/build/t-display-s3/flasher/`, and serve that folder locally:
+`python -m http.server 8000 -d .pio/build/t-display-s3/flasher`, then open
+`http://localhost:8000` in Chrome or Edge.
 
 ## Server side
 
