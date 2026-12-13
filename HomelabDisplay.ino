@@ -3,8 +3,9 @@
 //  LilyGO T-Display-S3 (ESP32-S3, 1.9" ST7789 320x170, 8-bit parallel)
 //
 //  Pulls node_exporter metrics from Prometheus and shows them on the LCD.
-//  Configuration: on the device (serial console, "help"), or build-time
-//  defaults in user_config.h (copy user_config.example.h).
+//  Configuration: on the device (phone: hold the upper button for 5 s; or the
+//  serial console, "help"), or build-time defaults in user_config.h (copy
+//  user_config.example.h).
 //
 //  Structure
 //    settings.h      user_config.h + defaults, board pins
@@ -16,6 +17,8 @@
 //    ui.*            screens, drawn into a PSRAM sprite (loop task, core 1)
 //    buttons.*       debounced short / long press
 //    portal.*        setup hotspot with QR code (WiFiManager)
+//    webcfg.*        settings page in your network, opened from the menu
+//    qr.*            QR codes for the screens above
 //
 //  The loop below never blocks: all network I/O happens in the background
 //  task, so the buttons stay responsive even while Prometheus times out.
@@ -30,6 +33,7 @@
 #include "buttons.h"
 #include "ui.h"
 #include "portal.h"
+#include "webcfg.h"
 
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
 #error "Use the esp32 core 2.0.14 (LilyGO's tested version; TFT_eSPI does not work on 3.x)"
@@ -45,6 +49,7 @@ void setup() {
   LOGF("\n[boot] homelab display v%s\n", FW_VERSION);
 
   cfg_store::begin();   // settings: saved on the device, else build defaults
+  webcfg::begin();      // settings page: still open if a Save restarted us
   model::begin();
   ui::begin();          // shows the boot / orientation screen
   buttons::begin();
@@ -55,8 +60,17 @@ void setup() {
 void loop() {
   net::loop();                  // reconnect watchdog, OTA
   console::loop();              // settings commands over serial
+  webcfg::loop();               // settings page, while it is open
   ui::handle(buttons::poll());  // button events
-  if (!portal::active() && buttons::upperHeldMs() >= SETUP_HOLD_MS) portal::start(true);
+
+  // Upper button held: the menu (settings page, hotspot). Once per hold.
+  static bool holdUsed = false;
+  const uint32_t held = buttons::upperHeldMs();
+  if (!held) holdUsed = false;
+  else if (!holdUsed && held >= SETUP_HOLD_MS) {
+    holdUsed = true;
+    ui::openMenu();
+  }
   ui::loop();                   // redraw if needed
   delay(5);                     // ~200 polls/s, leaves time for other tasks
 }

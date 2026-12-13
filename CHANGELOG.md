@@ -3,6 +3,20 @@
 All notable changes to the firmware. Versions follow `FW_VERSION` in
 `settings.h`; each release on GitHub is tagged `v<version>`.
 
+## 1.6.0 - 2026-12-13
+
+- **Settings page for your phone.** Hold the upper button for 5 seconds: a
+  menu offers *Settings* and *Hotspot*. *Settings* shows a QR code for a
+  page in your normal network with nearly every setting: machines (pin,
+  name, reorder, add by address), Prometheus, brightness, orientation,
+  night screen, colours, time zone. *Save and restart* applies them.
+- The settings page only exists while it is open: 15 minutes after picking
+  *Settings* on the display, and nothing listens otherwise. Its address
+  carries a key that is new each time, so a change needs someone who has
+  seen the display. No password to remember.
+- Holding the upper button opens the menu instead of the hotspot right away.
+  Without Wi-Fi the menu selects *Hotspot* by itself.
+
 ## 1.5.0 - 2026-12-13
 
 First public release.

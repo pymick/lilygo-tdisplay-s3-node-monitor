@@ -1,0 +1,300 @@
+#include "webcfg.h"
+#include <WiFi.h>
+#include <WebServer.h>
+#include <ArduinoJson.h>
+#include <esp_system.h>
+#include "settings.h"
+#include "cfg.h"
+#include "model.h"
+#include "net.h"
+#include "qr.h"
+#include "tz_list.h"
+#include "webcfg_page.h"   // the page itself (HTML, CSS, JS in one string)
+
+namespace {
+
+WebServer* s_server = nullptr;   // only exists while the page is open
+bool s_open = false;
+uint32_t s_openedAt = 0, s_openFor = 0;
+uint32_t s_restartAt = 0;        // Save: restart at this millis() (0 = no)
+char s_key[8] = "";
+char s_addr[48] = "";            // "192.168.1.50/?k=K7PX2M"
+uint32_t s_addrIp = 0;           // the IP s_addr was made for
+QrCode s_qr;
+
+// Kept in RTC memory across the restart after Save, so the page reopens with
+// the same key and the phone simply carries on. Power loss clears it.
+struct Carry {
+  uint32_t magic;
+  uint32_t leftMs;
+  char key[8];
+};
+const uint32_t CARRY_MAGIC = 0x57454231;   // "WEB1"
+RTC_NOINIT_ATTR Carry s_carry;
+
+// Settings the page shows. Wi-Fi and the static IP stay off it: a wrong
+// value there cuts the page off (the hotspot and the serial console do those).
+bool onPage(const char* key) {
+  static const char* const HIDDEN[] = {"wifi_ssid", "wifi_pass", "static_ip", "gateway", "subnet", "dns"};
+  for (const char* h : HIDDEN)
+    if (strcmp(key, h) == 0) return false;
+  return cfg_store::indexOf(key) >= 0;
+}
+
+const char* typeName(cfg_store::Type t) {
+  switch (t) {
+    case cfg_store::Type::Number: return "num";
+    case cfg_store::Type::Bool: return "bool";
+    case cfg_store::Type::Secret: return "secret";
+    case cfg_store::Type::Ip: return "ip";
+    case cfg_store::Type::NodeMap: return "nodes";
+    default: return "text";
+  }
+}
+
+// 6 characters from 31 that can't be mixed up (no 0/O, 1/I/L): ~30 bits,
+// far more than can be tried in 15 minutes against a microcontroller
+void newKey() {
+  static const char ABC[] = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  for (int i = 0; i < 6; i++) s_key[i] = ABC[esp_random() % (sizeof(ABC) - 1)];
+  s_key[6] = '\0';
+}
+
+void makeAddress() {
+  const IPAddress ip = WiFi.localIP();
+  s_addrIp = (uint32_t)ip;
+  snprintf(s_addr, sizeof(s_addr), "%s/?k=%s", ip.toString().c_str(), s_key);
+  char url[64];
+  snprintf(url, sizeof(url), "http://%s", s_addr);
+  s_qr.make(url);
+  LOGF("[web] settings page: %s (open for %lu min)\n", url, (unsigned long)(webcfg::openForMs() / 60000));
+}
+
+// ---- requests ----------------------------------------------------------------
+
+void noCache() { s_server->sendHeader("Cache-Control", "no-store"); }
+
+// Every API call carries the key from the QR code in the X-Key header. (A
+// custom header also means another web site can't send these requests from
+// your browser: the browser would have to ask first, and we never agree.)
+bool authorized() {
+  if (s_key[0] && s_server->header("X-Key") == s_key) return true;
+  noCache();
+  s_server->send(403, "application/json", "{\"error\":\"closed\"}");
+  return false;
+}
+
+void handlePage() {
+  noCache();
+  s_server->send_P(200, "text/html; charset=utf-8", WEBCFG_PAGE);
+}
+
+void handleState() {
+  if (!authorized()) return;
+  JsonDocument doc;
+  doc["fw"] = FW_VERSION;
+  doc["host"] = cfg.hostname;
+  doc["left"] = webcfg::openForMs() / 1000;
+
+  JsonArray fields = doc["fields"].to<JsonArray>();
+  for (size_t i = 0; i < cfg_store::count(); i++) {
+    const cfg_store::Field& f = cfg_store::field(i);
+    if (!onPage(f.key)) continue;
+    JsonObject o = fields.add<JsonObject>();
+    o["k"] = f.key;
+    o["t"] = typeName(f.type);
+    o["g"] = f.group;
+    o["h"] = f.help;
+    const String v = cfg_store::valueText(i);   // secrets come back masked
+    if (f.type == cfg_store::Type::Secret) {
+      o["v"] = "";
+      o["set"] = v.length() > 0;                // the page only learns whether one is set
+    } else {
+      o["v"] = v;
+    }
+    long lo, hi;
+    cfg_store::limits(i, lo, hi);
+    o["lo"] = lo;
+    o["hi"] = hi;
+  }
+
+  JsonArray nodes = doc["nodes"].to<JsonArray>();
+  {
+    ModelLock lock;
+    const Model& m = model::m();
+    for (int i = 0; i < m.count; i++) {
+      const Node& n = m.nodes[i];
+      JsonObject o = nodes.add<JsonObject>();
+      o["i"] = n.instance;
+      o["n"] = n.name;
+      o["p"] = n.promCovered;                   // Prometheus knows it (comes back by itself)
+      o["st"] = n.state == NodeState::Up ? 1 : n.state == NodeState::Down ? 2 : 0;
+    }
+  }
+
+  JsonArray tz = doc["tz"].to<JsonArray>();
+  for (int i = 0; i < TZ_COUNT; i++) {
+    JsonArray e = tz.add<JsonArray>();
+    e.add(TZ_LIST[i].name);
+    e.add(TZ_LIST[i].posix);
+  }
+
+  String out;
+  serializeJson(doc, out);
+  noCache();
+  s_server->send(200, "application/json", out);
+}
+
+// {"set": {"key": "value", ...}, "unset": ["key", ...]}
+// Everything is checked first: either all of it is saved, or nothing.
+void handleSave() {
+  if (!authorized()) return;
+  noCache();
+  if (s_restartAt) {
+    s_server->send(409, "application/json", "{\"error\":\"restarting\"}");
+    return;
+  }
+  JsonDocument req;
+  if (deserializeJson(req, s_server->arg("plain"))) {
+    s_server->send(400, "application/json", "{\"error\":\"bad request\"}");
+    return;
+  }
+  JsonObject set = req["set"];
+  JsonArray unset = req["unset"];
+
+  JsonDocument res;
+  JsonObject errors = res["errors"].to<JsonObject>();
+  for (JsonPair kv : set) {
+    const char* key = kv.key().c_str();
+    String err;
+    if (!onPage(key)) errors[key] = "not a setting of this page";
+    else if (!cfg_store::check(key, kv.value().as<String>().c_str(), err)) errors[key] = err;
+  }
+  for (JsonVariant k : unset) {
+    if (!onPage(k.as<const char*>() ? k.as<const char*>() : "")) errors[k.as<String>()] = "not a setting of this page";
+  }
+
+  int changed = 0;
+  if (errors.size() == 0) {
+    for (JsonPair kv : set) {
+      String err;
+      if (cfg_store::set(kv.key().c_str(), kv.value().as<String>().c_str(), err)) {
+        changed++;
+        LOGF("[web] %s saved\n", kv.key().c_str());
+      } else {
+        errors[kv.key().c_str()] = err;     // flash trouble
+      }
+    }
+    for (JsonVariant k : unset) {
+      if (cfg_store::unset(k.as<const char*>())) changed++;
+    }
+  }
+  res["ok"] = errors.size() == 0;
+  res["restart"] = changed > 0;
+  String out;
+  serializeJson(res, out);
+  s_server->send(errors.size() ? 400 : 200, "application/json", out);
+  if (changed) {
+    LOGF("[web] %d setting(s) saved, restarting to apply\n", changed);
+    s_restartAt = millis() + 800;            // let the answer reach the phone
+    if (!s_restartAt) s_restartAt = 1;
+  }
+}
+
+void startServer() {
+  static const char* HEADERS[] = {"X-Key"};
+  s_server = new WebServer(80);
+  s_server->collectHeaders(HEADERS, 1);
+  s_server->on("/", HTTP_GET, handlePage);
+  s_server->on("/api/state", HTTP_GET, handleState);
+  s_server->on("/api/save", HTTP_POST, handleSave);
+  s_server->on("/favicon.ico", HTTP_GET, []() { s_server->send(204); });
+  s_server->onNotFound([]() { s_server->send(404, "text/plain", "not found"); });
+  s_server->begin();
+}
+
+void stopServer() {
+  if (!s_server) return;
+  s_server->stop();
+  delete s_server;
+  s_server = nullptr;
+}
+
+void restartNow() {
+  s_carry.magic = CARRY_MAGIC;
+  s_carry.leftMs = webcfg::openForMs();
+  memcpy(s_carry.key, s_key, sizeof(s_key));
+  LOGF("[web] restarting\n");
+  delay(100);
+  ESP.restart();
+}
+
+}  // namespace
+
+namespace webcfg {
+
+void begin() {
+  const bool carried = s_carry.magic == CARRY_MAGIC && esp_reset_reason() == ESP_RST_SW &&
+                       s_carry.leftMs > 0 && s_carry.leftMs <= SETTINGS_OPEN_MS;
+  if (carried) {
+    memcpy(s_key, s_carry.key, sizeof(s_key));
+    s_key[sizeof(s_key) - 1] = '\0';
+    s_open = true;
+    s_openedAt = millis();
+    s_openFor = s_carry.leftMs;
+    LOGF("[web] settings page stays open after the restart\n");
+  }
+  s_carry.magic = 0;   // used once
+}
+
+void unlock() {
+  if (!s_open) {
+    newKey();
+    s_addr[0] = '\0';
+    s_addrIp = 0;
+  }
+  s_open = true;
+  s_openedAt = millis();
+  s_openFor = SETTINGS_OPEN_MS;
+  if (net::connected()) makeAddress();
+}
+
+void lock() {
+  if (!s_open) return;
+  stopServer();
+  s_open = false;
+  s_key[0] = '\0';
+  s_addr[0] = '\0';
+  s_addrIp = 0;
+  s_qr.n = 0;
+  LOGF("[web] settings page closed\n");
+}
+
+void loop() {
+  if (!s_open) return;
+  const uint32_t now = millis();
+  if (s_restartAt && (int32_t)(now - s_restartAt) >= 0) restartNow();
+  if (now - s_openedAt >= s_openFor) {
+    lock();
+    return;
+  }
+  if (net::connected()) {
+    if ((uint32_t)WiFi.localIP() != s_addrIp) makeAddress();   // first connect, or a new DHCP lease
+    if (!s_server) startServer();
+  }
+  if (s_server) s_server->handleClient();
+}
+
+bool isOpen() { return s_open; }
+
+uint32_t openForMs() {
+  if (!s_open) return 0;
+  const uint32_t t = millis() - s_openedAt;
+  return t >= s_openFor ? 0 : s_openFor - t;
+}
+
+const char* address() { return net::connected() ? s_addr : ""; }
+int qrSize() { return net::connected() ? s_qr.n : 0; }
+bool qrModule(int x, int y) { return s_qr.module(x, y); }
+
+}  // namespace webcfg

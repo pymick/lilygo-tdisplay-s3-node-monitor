@@ -4,6 +4,7 @@
 #include "settings.h"
 #include "cfg.h"
 #include "portal.h"
+#include "webcfg.h"
 #include "model.h"
 #include "net.h"
 #include "night_sprites.h"   // generated from sprites/*.png by tools/sprites/convert.ps1
@@ -35,7 +36,7 @@ const int TOP_H = 22;              // prompt strip
 const int MAIN_Y = 24, MAIN_B = 156;   // main area between the strips
 const int HINT_Y = 159;            // text row of the bottom hint line
 
-enum class Screen : uint8_t { Boot, Overview, Detail };
+enum class Screen : uint8_t { Boot, Overview, Detail, Menu, Settings };
 Screen s_screen = Screen::Boot;
 char s_sel[64] = "";                          // instance shown on the detail screen
 uint32_t s_bootStart = 0, s_lastInput = 0, s_lastRender = 0, s_pageAt = 0;
@@ -49,6 +50,9 @@ uint8_t s_saver = 0;                          // night saver running now (1..NIG
 uint32_t s_saverT0 = 0, s_saverSeed = 1;      // when it started, its random pattern
 uint8_t* s_gray = nullptr;                    // W x H grey buffer for savers 2-4
 int s_backlight = -1;                         // level last written to the backlight PWM
+uint8_t s_menuSel = 0;                        // menu: 0 = settings, 1 = hotspot
+uint32_t s_menuAt = 0;                        // menu opened or last pressed (countdown start)
+uint32_t s_settingsAt = 0;                    // settings screen shown since
 
 // LilyGO's init sequence for the newer LCD revision of the T-Display-S3
 // (LCD_MODULE_CMD_1 in their examples/tft/tft.ino). Harmless on older panels.
@@ -664,8 +668,8 @@ void drawOverview(const Model& m, uint32_t now) {
     const char* l1;
     const char* l2;
     if (!cfg.promHost[0]) {                      // generic build, not set up yet
-      l1 = "$ set prom_host <ip>";
-      l2 = "prometheus not set up yet";
+      l1 = "$ prometheus not set up yet";
+      l2 = "hold the upper button 5 s: settings";
     } else if (m.prom == PromState::Online) {
       snprintf(q, sizeof(q), "$ query up{job=\"%s\"}", cfg.promJob);
       l1 = q;
@@ -1170,6 +1174,26 @@ void drawNight(const Model& m, uint32_t now) {
 
 // ------------------------------------------------------------------ setup ----
 
+// QR code at the left of the main area: dark modules on a light square, with
+// 2 modules of quiet zone. The box fits a 29-module code (version 3), and a
+// smaller one is centred in it, so the text next to it never moves.
+// n = 0 draws nothing. Returns the x where the text column starts.
+int qrLeft(int n, bool (*module)(int, int)) {
+  const int quiet = 2;
+  const int avail = H - MAIN_Y - 4;
+  const int box = (avail / (29 + 2 * quiet)) * (29 + 2 * quiet);
+  if (n) {
+    const int sc = avail / (n + 2 * quiet);
+    const int side = (n + 2 * quiet) * sc;
+    const int qx = 8 + (box - side) / 2, qy = MAIN_Y + (avail - side) / 2 + 2;
+    spr.fillRect(qx, qy, side, side, COLOR_TEXT);
+    for (int y = 0; y < n; y++)
+      for (int x = 0; x < n; x++)
+        if (module(x, y)) spr.fillRect(qx + (quiet + x) * sc, qy + (quiet + y) * sc, sc, sc, COLOR_BG);
+  }
+  return 8 + box + 14;
+}
+
 // Setup hotspot: a QR code and the steps next to it. The code joins the
 // display's own Wi-Fi network; once a phone is on it, it changes to the
 // setup page's address (for phones that don't open the page by themselves).
@@ -1188,23 +1212,8 @@ void drawSetup(uint32_t now) {
   }
   drawTop("wifi-setup", state, stateCol);
 
-  // QR: dark modules on a light square, 2 modules of quiet zone around it.
-  // The box fits the larger of the two codes, so the text never moves.
-  const int n = portal::qrSize();
-  const int quiet = 2;
-  const int avail = H - MAIN_Y - 4;
-  const int box = (avail / (29 + 2 * quiet)) * (29 + 2 * quiet);
-  const int sc = n ? avail / (n + 2 * quiet) : 1;
-  const int side = (n + 2 * quiet) * sc;
-  const int qx = 8 + (box - side) / 2, qy = MAIN_Y + (avail - side) / 2 + 2;
-  if (n && st != Stage::Joining && st != Stage::Saved) {
-    spr.fillRect(qx, qy, side, side, COLOR_TEXT);
-    for (int y = 0; y < n; y++)
-      for (int x = 0; x < n; x++)
-        if (portal::qrModule(x, y)) spr.fillRect(qx + (quiet + x) * sc, qy + (quiet + y) * sc, sc, sc, COLOR_BG);
-  }
-
-  const int tx = 8 + box + 14;
+  const bool showQr = st != Stage::Joining && st != Stage::Saved;
+  const int tx = qrLeft(showQr ? portal::qrSize() : 0, portal::qrModule);
   glass(tx - 6, MAIN_Y + 2, W - tx + 2, H - MAIN_Y - 6, 9);
   fMono();
   int y = MAIN_Y + 10;
@@ -1283,13 +1292,104 @@ void drawSetup(uint32_t now) {
   (void)now;
 }
 
+// ------------------------------------------------------------------- menu ----
+
+bool menuScreen() { return s_screen == Screen::Menu || s_screen == Screen::Settings; }
+
+void timeLeft(char* b, size_t n, uint32_t ms) {
+  const unsigned long s = (ms + 999) / 1000;
+  snprintf(b, n, "%lu:%02lu", s / 60, s % 60);
+}
+
+// Hold the upper button: two items, the buttons move between them, and the
+// selected one opens after MENU_PICK_MS without a press.
+void drawMenu(uint32_t now) {
+  char b[40];
+  const uint32_t idle = now - s_menuAt;
+  const unsigned left = (unsigned)((MENU_PICK_MS - (idle < MENU_PICK_MS ? idle : MENU_PICK_MS) + 999) / 1000);
+  snprintf(b, sizeof(b), "opens in %u s", left);
+  drawTop("menu", b, COLOR_WARN);
+
+  const bool online = net::connected();
+  struct Item { const char* title; const char* desc; uint16_t descCol; };
+  const Item items[2] = {
+      {"settings", online ? "change them from your phone" : "needs wi-fi: pick hotspot", online ? COLOR_MUTED : COLOR_CRIT},
+      {"hotspot", "new wi-fi? set it up again", COLOR_MUTED},
+  };
+  const int h = 58, gap = 6;
+  for (int i = 0; i < 2; i++) {
+    const bool sel = i == s_menuSel;
+    const int y = MAIN_Y + 4 + i * (h + gap);
+    glass(6, y, W - 12, h, 10, sel ? COLOR_OK : 0, sel ? 1.6f : 1.0f);
+    fMono2();
+    text(sel ? ">" : " ", 18, y + 12, COLOR_OK);
+    text(items[i].title, 42, y + 12, sel ? COLOR_TEXT : COLOR_MUTED);
+    fMono();
+    text(items[i].desc, 42, y + 36, items[i].descCol);
+    if (i == 0 && webcfg::isOpen()) {           // already open: how long still
+      char t[16], o[24];
+      timeLeft(t, sizeof(t), webcfg::openForMs());
+      snprintf(o, sizeof(o), "open %s", t);
+      text(o, W - 18, y + 12, COLOR_OK, TR_DATUM);
+    }
+  }
+  fMono();
+  int x = textAt("> ", 4, HINT_Y, COLOR_OK);
+  x = hintKey(x, 1, nullptr, "up");
+  x = hintKey(x, 2, nullptr, "down");
+  x = hintKey(x, 0, "wait", "open");
+  cursor(x, now);
+}
+
+// Settings picked: the address of the settings page as a QR code, with the key
+// that unlocks it. Without Wi-Fi there is no page, so the screen says so.
+void drawSettings(uint32_t now) {
+  char b[48];
+  const char* addr = webcfg::address();
+  const bool online = addr[0] != '\0';
+  drawTop("settings", online ? "page open" : "no wi-fi", online ? COLOR_OK : COLOR_CRIT);
+
+  const int tx = online ? qrLeft(webcfg::qrSize(), webcfg::qrModule) : 14;
+  glass(tx - 6, MAIN_Y + 2, W - tx + 2, H - MAIN_Y - 6, 9);
+  fMono();
+  int y = MAIN_Y + 10;
+  int x = textAt("$ ", tx, y, COLOR_OK);
+  textAt("settings", x, y, COLOR_TEXT);
+  y += 16;
+  if (!online) {
+    text("x not on your wi-fi", tx, y, COLOR_CRIT);
+    text("the settings page only works while the", tx, y + 16, COLOR_TEXT);
+    text("display is on your wi-fi.", tx, y + 26, COLOR_TEXT);
+    text("new wi-fi or password? hold the upper", tx, y + 42, COLOR_TEXT);
+    text("button 5 s again and pick hotspot.", tx, y + 52, COLOR_TEXT);
+    text("# any button: back", tx, y + 76, COLOR_MUTED);
+    return;
+  }
+  text("1 scan with the phone", tx, y, COLOR_TEXT);
+  text("  camera (same wi-fi)", tx, y + 10, COLOR_TEXT);
+  y += 26;
+  text("2 change and save", tx, y, COLOR_TEXT);
+  y += 16;
+  text("# or type in a browser:", tx, y, COLOR_MUTED);
+  char a[32];
+  fit(a, sizeof(a), addr, W - tx - 8);
+  text(a, tx, y + 10, COLOR_OK);
+  y += 26;
+  char t[16];
+  timeLeft(t, sizeof(t), webcfg::openForMs());
+  snprintf(b, sizeof(b), "# page closes in %s", t);
+  text(b, tx, y, COLOR_MUTED);
+  text("# any button: back", tx, y + 10, COLOR_MUTED);
+  (void)now;
+}
+
 // While the upper button is held towards SETUP_HOLD_MS: countdown in the
 // bottom line, so the long hold doesn't feel like nothing happens.
 void drawHoldHint(uint32_t held) {
-  if (held < 1000 || portal::active()) return;
+  if (held < 1000 || portal::active() || menuScreen()) return;
   char b[48];
   const unsigned s = (unsigned)((SETUP_HOLD_MS - (held < SETUP_HOLD_MS ? held : SETUP_HOLD_MS) + 999) / 1000);
-  snprintf(b, sizeof(b), "keep holding: wi-fi setup in %u s", s);
+  snprintf(b, sizeof(b), "keep holding: menu in %u s", s);
   spr.fillRect(0, HINT_Y - 4, W, H - HINT_Y + 4, COLOR_BG);
   fMono();
   text(b, 8, HINT_Y, COLOR_WARN);
@@ -1317,6 +1417,10 @@ void render(uint32_t now) {
     bool night = false;
     if (portal::active()) {
       drawSetup(now);
+    } else if (s_screen == Screen::Menu) {
+      drawMenu(now);
+    } else if (s_screen == Screen::Settings) {
+      drawSettings(now);
     } else if (s_screen == Screen::Boot) {
       drawBoot(now);
     } else if (model::anyUnackedDown()) {
@@ -1396,6 +1500,16 @@ void handle(Btn e) {
   const bool upper = e == Btn::UpperShort || e == Btn::UpperLong;
   const bool isLong = e == Btn::UpperLong || e == Btn::LowerLong;
 
+  if (s_screen == Screen::Menu) {                // upper = up, lower = down; the countdown restarts
+    s_menuSel = upper ? 0 : 1;
+    s_menuAt = s_lastPress = now;
+    return;
+  }
+  if (s_screen == Screen::Settings) {            // any button: back (the page stays open)
+    s_screen = Screen::Overview;
+    s_lastPress = now;
+    return;
+  }
   if (s_screen == Screen::Boot) {                // orientation check only
     s_bootKey = upper ? 1 : 2;
     return;
@@ -1426,9 +1540,35 @@ void handle(Btn e) {
   s_screen = Screen::Detail;
 }
 
+void openMenu() {
+  if (portal::active() || menuScreen()) return;
+  s_screen = Screen::Menu;
+  s_menuSel = net::connected() ? 0 : 1;          // no Wi-Fi: the hotspot is the likely reason
+  s_menuAt = s_lastPress = millis();
+  s_dirty = true;
+  LOGF("[ui] menu\n");
+}
+
 void loop() {
   if (!s_sprOk || net::otaActive()) return;
   const uint32_t now = millis();
+
+  if (s_screen == Screen::Menu && now - s_menuAt >= MENU_PICK_MS) {
+    s_dirty = true;
+    if (s_menuSel == 1) {
+      LOGF("[ui] menu: hotspot\n");
+      s_screen = Screen::Overview;               // shown again if the hotspot closes unused
+      portal::start(true);
+    } else {
+      LOGF("[ui] menu: settings\n");
+      webcfg::unlock();                          // without Wi-Fi yet: the code appears once it is back
+      s_screen = Screen::Settings;
+      s_settingsAt = now;
+    }
+  } else if (s_screen == Screen::Settings && (now - s_settingsAt >= SETTINGS_SCREEN_MS || !webcfg::isOpen())) {
+    s_screen = Screen::Overview;
+    s_dirty = true;
+  }
 
   if (s_screen == Screen::Boot) {
     const uint32_t t = now - s_bootStart;
@@ -1446,6 +1586,7 @@ void loop() {
   if (anim && now - s_lastRender >= 40) render(now);                     // night animation, 25 fps
   else if (changed && now - s_lastRender >= 50) render(now);             // max ~20 fps
   else if (buttons::upperHeldMs() >= 1000 && now - s_lastRender >= 200) render(now);   // hold countdown
+  else if (s_screen == Screen::Menu && now - s_lastRender >= 250) render(now);         // menu countdown
   else if (now - s_lastRender >= 1000) render(now);                      // clock, timers, cursor
 }
 

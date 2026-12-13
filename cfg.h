@@ -2,7 +2,8 @@
 //
 // Where a value comes from, first match wins:
 //   1. saved on the device (NVS flash, namespace "cfg"), set via the serial
-//      console (console.cpp) and later the settings web page
+//      console (console.cpp), the settings page (webcfg.cpp) or the setup
+//      hotspot (portal.cpp)
 //   2. user_config.h, if it exists (build-time defaults for people who build
 //      the firmware themselves)
 //   3. the defaults in settings.h
@@ -92,6 +93,9 @@ bool isPending(size_t i);        // changed since boot, applied after a reboot
 // Validate and save to flash. Applied after a reboot. On error returns false
 // and writes the reason to `err`.
 bool set(const char* key, const char* value, String& err);
+bool check(const char* key, const char* value, String& err);   // validate only, save nothing
+// Numbers: allowed range. Text: lo = 0, hi = maximum length.
+void limits(size_t i, long& lo, long& hi);
 bool unset(const char* key);     // back to the build default
 void resetAll();                 // remove every saved setting
 

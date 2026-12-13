@@ -14,7 +14,10 @@ HomelabDisplay/
   cfg.cpp/.h             settings in use: saved on the device (NVS), else the defaults
   console.cpp/.h         serial console to change settings (type "help")
   portal.cpp/.h          setup hotspot with QR code (WiFiManager)
-  tz_list.h              time zones offered on the setup page
+  webcfg.cpp/.h          settings page in your network, opened from the menu
+  webcfg_page.h          the settings page itself (HTML, CSS, JS)
+  qr.cpp/.h              QR codes for the screens
+  tz_list.h              time zones offered on the setup and settings pages
   net.cpp/.h             Wi-Fi, reconnect watchdog, NTP, OTA
   prometheus.cpp/.h      PromQL queries, node discovery, TCP fallback (background task)
   model.cpp/.h           per-node data shared by network task and UI
@@ -208,20 +211,57 @@ When no Wi-Fi is set up, the display opens its own Wi-Fi network
    machines. Only Wi-Fi details that worked are saved: with a wrong password
    the display says so and the setup network stays open for another try.
 
-**New Wi-Fi, or moved house?** Hold the upper button for 5 seconds (the
-display counts down), or type `wifi-setup` in the serial console. The setup
-hotspot opens again with your current values filled in; it closes by itself
-after 10 minutes if you don't use it.
+**New Wi-Fi, or moved house?** Hold the upper button for 5 seconds and pick
+**Hotspot** in the menu (see below), or type `wifi-setup` in the serial
+console. The setup hotspot opens again with your current values filled in;
+it closes by itself after 10 minutes if you don't use it.
 
-Only Wi-Fi, Prometheus and the time zone are on the setup page. For
-everything else, see the next section.
+Only Wi-Fi, Prometheus and the time zone are on the setup page. Everything
+else is on the settings page.
+
+## Changing settings from your phone
+
+Hold the **upper button** for 5 seconds (the display counts down). A menu
+opens with two items:
+
+| Item | What it does |
+|---|---|
+| **Settings** | Shows a QR code for the settings page. Scan it with a phone on the same Wi-Fi as the display: machines (names, order), Prometheus, brightness, orientation, night screen, colours, time zone. |
+| **Hotspot** | Opens the setup hotspot, for a new Wi-Fi network or password. |
+
+The buttons move up and down; the selected item opens after 6 seconds
+without a press. Without Wi-Fi, Hotspot is selected.
+
+On the settings page, change what you like and tap **Save and restart**. The
+display restarts to use the new values (about 20 seconds) and the page
+reloads by itself.
+
+**Why the walk to the display?** The settings page has no password. Instead
+it only exists while it is open: picking Settings opens it for 15 minutes,
+and nothing listens on the network otherwise. The address in the QR code
+carries a key that is new each time (`?k=K7PX2M`); requests without it are
+refused, so someone has to have seen the display to change anything. On a
+computer, type the address shown under the QR code. Saving keeps the page
+open across the restart; after 15 minutes it closes and the next change
+needs a new code.
+
+Machines appear on the page by themselves once Prometheus scrapes them. Give
+one a name to pin it: named machines come first, in the order you set with
+the arrows; the rest follow, named after their hostname. **+ add a machine by
+address** is for a machine Prometheus does not scrape: the display then
+checks it directly (up or down, no stats).
+
+Wi-Fi and the static IP are not on the settings page: a wrong value there
+would cut the page off. Use the hotspot and the serial console for those.
 
 ## Settings
 
 Every setting below can be changed on the device, without building or
-flashing anything. A value saved on the device wins over the build default
-(`user_config.h` if you have one, otherwise `settings.h`). Settings are stored
-in the ESP32's flash (NVS) and survive reboots and firmware updates.
+flashing anything: most of them on the settings page (previous section), all
+of them in the serial console. A value saved on the device wins over the
+build default (`user_config.h` if you have one, otherwise `settings.h`).
+Settings are stored in the ESP32's flash (NVS) and survive reboots and
+firmware updates.
 
 **On the device (serial console).** Connect by USB, open a serial monitor at
 115200 baud and type commands. Changes are saved at once and applied after
@@ -244,9 +284,6 @@ reset                                  remove all saved settings
 reboot                                 apply
 wifi-setup                             open the setup hotspot (QR code)
 ```
-
-A settings page in the browser, reachable in your normal network, is
-planned; it will replace the serial console for everyday use.
 
 **At build time (`user_config.h`).** For people who build the firmware
 themselves: copy `user_config.example.h` to `user_config.h` and edit it.
@@ -341,12 +378,14 @@ ready-made setups for:
 2. Add it to Prometheus. The steps for each setup are in `deploy/README.md`.
 3. Within one refresh it shows up on the display, named after its hostname. No
    reflash is needed, because nodes are discovered from Prometheus' `up` metric.
-4. For another name and a fixed position, add it to the `nodes` setting
-   in rack order, then `reboot`. No reflash is needed.
+4. For another name and a fixed position, pin it on the settings page
+   (hold the upper button 5 s, pick Settings), or add it to the `nodes`
+   setting in rack order and `reboot`. No reflash is needed.
 
 ### Moving Prometheus
 
-Change `prom_host` (and `prom_port`, if it changes), then `reboot`. Nothing
+Change the Prometheus address on the settings page and save. Or over
+serial: `prom_host` (and `prom_port`, if it changes), then `reboot`. Nothing
 else depends on where Prometheus runs.
 
 ## What the display does
@@ -356,6 +395,7 @@ else depends on where Prometheus runs.
 | Overview (default) | Made to be read from about 1 m away. Header: "x/y up", clock. One node: large name and state, then CPU / RAM / disk / temperature as big numbers with thick bars. Two or three nodes: one card each, with the name and the four values in a row. Values turn amber or red past the thresholds. More than three nodes: pages flip every 5 s. The bottom line only appears for Wi-Fi or Prometheus trouble, or when there are pages. |
 | Detail | Large CPU %, 30 min CPU sparkline, RAM / disk / temperature bars, load 1/5/15 (and thread count), uptime, rx/tx. |
 | Alert | Takes over when a node goes down. Shows each down node and when it went down. Any button dismisses it. It comes back if another node goes down, or if a node that recovered goes down again. |
+| Menu | Hold the upper button 5 s: Settings (QR code for the settings page) or Hotspot (Wi-Fi setup). The buttons move, the selected item opens after 6 s. See [Changing settings from your phone](#changing-settings-from-your-phone). |
 | Night | From 23:00 to 06:00 local time: a looping animation with the clock and an up/down dot in the corner. The `night_saver` setting picks it: 1 = runner (pixel cat jumping over obstacles), 2 = cube grid, 3 = square tunnel, 4 = infinite zoom, 0 = a random one each time the animation starts (never the same twice in a row). Any button shows the stats; after 15 min without a press the animation returns. Alerts still take over. Settings: `night_*`. Needs a valid clock. |
 
 ### Night screen sprites
@@ -410,11 +450,13 @@ Refresh intervals:
 | Symptom | Fix |
 |---|---|
 | Screen stays black | Board settings wrong (PSRAM must be OPI). TFT_eSPI setup not selected: the build would stop with an error. |
-| "prometheus not set up yet" | Prometheus wasn't entered during setup: hold the upper button 5 s to open the setup page again, or `set prom_host <ip>` over serial and `reboot`. |
+| "prometheus not set up yet" | Prometheus wasn't entered during setup: hold the upper button 5 s, pick Settings and enter it there. Or `set prom_host <ip>` over serial and `reboot`. |
 | The setup page doesn't open after scanning | Open `http://192.168.4.1` in the phone's browser while connected to `HomelabDisplay-XXXX`. Some phones show a "no internet" notice first: tap it, or choose to stay connected. |
-| Display can't join Wi-Fi after a move | Hold the upper button 5 s to open the setup hotspot and pick the new network. |
+| Display can't join Wi-Fi after a move | Hold the upper button 5 s, pick Hotspot (it is selected already when there is no Wi-Fi) and pick the new network. |
+| The settings page says "closed" | It only opens from the display, for 15 minutes: hold the upper button 5 s, pick Settings and scan the new code. An old bookmark or code doesn't work any more. |
+| The settings page doesn't load | Phone and display must be on the same network (not a guest Wi-Fi, not mobile data). Some routers keep Wi-Fi devices apart ("client isolation" / "AP isolation"): turn it off for this network. |
 | Wi-Fi never connects | The ESP32-S3 has 2.4 GHz only, so make sure the 2.4 GHz band is on. WPA3-only does not work, mixed WPA2/WPA3 does. Check the serial log. |
-| A setting has no effect | Settings apply after `reboot`. `get` shows "(changed, reboot to apply)" until then. |
+| A setting has no effect | Over serial, settings apply after `reboot`. `get` shows "(changed, reboot to apply)" until then. The settings page restarts the display by itself. |
 | "MONITORING OFFLINE" but Prometheus runs | Open `http://<prom_host>:9090/api/v1/query?query=up` in a browser. Check the firewall on the Prometheus host. Check that `prom_job` matches `job_name`. |
 | "No nodes found - check prom_job" | `prom_job` differs from the job label in Prometheus: `"node"` for the Docker Compose setup, `"node-exporter"` for kube-prometheus-stack. See [`deploy/README.md`](deploy/README.md#checking-the-result). |
 | A machine shows twice | The `nodes` entry differs from the `instance` label: compare with the Targets page. |

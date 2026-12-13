@@ -319,14 +319,30 @@ String valueText(size_t i) {
 bool isSaved(size_t i) { return s_saved[i]; }
 bool isPending(size_t i) { return s_pending[i]; }
 
-bool set(const char* key, const char* value, String& err) {
+bool check(const char* key, const char* value, String& err) {
   const int i = indexOf(key);
   if (i < 0) {
     err = String("unknown setting: ") + key;
     return false;
   }
   s_scratch = cfg;
-  if (!apply(DEFS[i], value, s_scratch, err)) return false;
+  return apply(DEFS[i], value, s_scratch, err);
+}
+
+void limits(size_t i, long& lo, long& hi) {
+  const Def& d = DEFS[i];
+  if (d.f.type == Type::Number || d.f.type == Type::Bool) {
+    lo = d.min;
+    hi = d.max;
+  } else {
+    lo = 0;
+    hi = d.size ? (long)d.size - 1 : 0;
+  }
+}
+
+bool set(const char* key, const char* value, String& err) {
+  if (!check(key, value, err)) return false;
+  const int i = indexOf(key);
   Preferences prefs;
   if (!prefs.begin(NVS_NAMESPACE, false)) {
     err = "cannot open flash storage";

@@ -28,21 +28,8 @@ bool otaActive() { return false; }
 // ---------------------------------------------------------- setup stand-in --
 // The real QR code comes from ESP-IDF; here a fake one with the right shape
 // (finder squares + pseudo-random modules) is enough to check the layout.
-namespace portal {
-bool g_active = false, g_phoneOn = false;
-Stage g_stage = Stage::Waiting;
-const char* g_ssid = "";
-uint32_t g_closesMs = 0;
-bool active() { return g_active; }
-Stage stage() { return g_stage; }
-bool phoneOn() { return g_phoneOn; }
-const char* apName() { return "HomelabDisplay-1A2B"; }
-const char* ssid() { return g_ssid; }
-uint32_t closesInMs() { return g_closesMs; }
-// join code: version 3 (29); setup page address: version 2 (25)
-int qrSize() { return g_phoneOn && (g_stage == Stage::Joined || g_stage == Stage::Failed) ? 25 : 29; }
-bool qrModule(int x, int y) {
-  const int n = qrSize(), e = n - 7;
+bool fakeQr(int n, int x, int y) {
+  const int e = n - 7;
   auto finder = [](int fx, int fy) {   // 7x7: ring, gap, 3x3 core
     if (fx < 0 || fy < 0 || fx > 6 || fy > 6) return -1;
     if (fx == 0 || fy == 0 || fx == 6 || fy == 6) return 1;
@@ -56,7 +43,37 @@ bool qrModule(int x, int y) {
   h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15;
   return h & 1;
 }
+
+namespace portal {
+bool g_active = false, g_phoneOn = false;
+Stage g_stage = Stage::Waiting;
+const char* g_ssid = "";
+uint32_t g_closesMs = 0;
+bool active() { return g_active; }
+Stage stage() { return g_stage; }
+bool phoneOn() { return g_phoneOn; }
+const char* apName() { return "HomelabDisplay-1A2B"; }
+const char* ssid() { return g_ssid; }
+uint32_t closesInMs() { return g_closesMs; }
+void start(bool) {}
+// join code: version 3 (29); setup page address: version 2 (25)
+int qrSize() { return g_phoneOn && (g_stage == Stage::Joined || g_stage == Stage::Failed) ? 25 : 29; }
+bool qrModule(int x, int y) { return fakeQr(qrSize(), x, y); }
 }
+
+// ------------------------------------------------------ settings stand-in --
+namespace webcfg {
+bool g_open = false;
+uint32_t g_leftMs = 0;
+void unlock() {}
+bool isOpen() { return g_open; }
+uint32_t openForMs() { return g_open ? g_leftMs : 0; }
+// "http://192.168.100.200/?k=K7PX2M" is a version 3 code (29)
+const char* address() { return net::g_connected ? "192.168.100.200/?k=K7PX2M" : ""; }
+int qrSize() { return net::g_connected ? 29 : 0; }
+bool qrModule(int x, int y) { return fakeQr(29, x, y); }
+}
+
 namespace buttons {
 uint32_t g_heldMs = 0;
 uint32_t upperHeldMs() { return g_heldMs; }
@@ -382,8 +399,30 @@ int main(int argc, char** argv) {
   portal::g_stage = portal::Stage::Waiting;
   demoLab();
   buttons::g_heldMs = 2300;
-  shot("26-hold-for-wifi-setup", Screen::Overview);
+  shot("26-hold-for-menu", Screen::Overview);
   buttons::g_heldMs = 0;
+
+  // The menu (upper button held), then the settings page code
+  s_menuSel = 0;
+  s_menuAt = g_simMillis - 1700;
+  shot("32-menu", Screen::Menu);
+  webcfg::g_open = true;
+  webcfg::g_leftMs = (11 * 60 + 5) * 1000;
+  shot("33-menu-page-already-open", Screen::Menu);
+  webcfg::g_open = false;
+  net::g_connected = false;
+  net::g_disconnectedMs = 4 * MIN_MS;
+  s_menuSel = 1;
+  s_menuAt = g_simMillis - 4200;
+  shot("34-menu-no-wifi", Screen::Menu);
+  net::g_connected = true;
+  webcfg::g_open = true;
+  webcfg::g_leftMs = (14 * 60 + 59) * 1000;
+  shot("35-settings-page", Screen::Settings);
+  net::g_connected = false;
+  shot("36-settings-no-wifi", Screen::Settings);
+  net::g_connected = true;
+  webcfg::g_open = false;
 
   g_shot = "16-ota-update";
   ui::otaScreen(63, "Receiving firmware");

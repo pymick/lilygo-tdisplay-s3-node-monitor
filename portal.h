@@ -9,7 +9,8 @@
 // setup page, for phones that do not open it by themselves.
 //
 // Opens automatically when no Wi-Fi is set up. Otherwise: hold the upper
-// button for SETUP_HOLD_MS, or type "wifi-setup" in the serial console.
+// button for SETUP_HOLD_MS and pick "Hotspot" in the menu, or type
+// "wifi-setup" in the serial console.
 #pragma once
 #include <Arduino.h>
 

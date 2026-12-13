@@ -1,10 +1,11 @@
 #include "portal.h"
 #include <WiFi.h>
 #include <WiFiManager.h>
-#include <qrcode.h>          // ESP-IDF's QR code generator, part of the esp32 core
 #include "cfg.h"
+#include "qr.h"
 #include "tz_list.h"
 #include "ui.h"
+#include "webcfg.h"
 
 namespace {
 
@@ -30,32 +31,9 @@ char s_ssid[33];
 
 // Two QR codes, as the camera apps of iOS and Android understand them:
 // "join this Wi-Fi network", then "open the setup page".
-const int QR_MAX = 41;                // up to version 6, plenty for both
-struct Qr {
-  uint8_t m[QR_MAX * QR_MAX];
-  int n = 0;
-};
-Qr s_qrJoin, s_qrPage;
-Qr* s_qrTarget = nullptr;             // where qrCopy() writes
+QrCode s_qrJoin, s_qrPage;
 
-void qrCopy(esp_qrcode_handle_t q) {
-  const int n = esp_qrcode_get_size(q);
-  if (n > QR_MAX) return;
-  for (int y = 0; y < n; y++)
-    for (int x = 0; x < n; x++) s_qrTarget->m[y * n + x] = esp_qrcode_get_module(q, x, y) ? 1 : 0;
-  s_qrTarget->n = n;
-}
-
-void makeQr(Qr& out, const char* text) {
-  esp_qrcode_config_t c;
-  c.display_func = qrCopy;
-  c.max_qrcode_version = 6;
-  c.qrcode_ecc_level = ESP_QRCODE_ECC_MED;
-  s_qrTarget = &out;
-  if (esp_qrcode_generate(&c, text) != ESP_OK) out.n = 0;
-}
-
-const Qr& currentQr() {
+const QrCode& currentQr() {
   const bool page = s_phoneOn && (s_stage == portal::Stage::Joined || s_stage == portal::Stage::Failed);
   return page ? s_qrPage : s_qrJoin;
 }
@@ -196,11 +174,12 @@ namespace portal {
 
 void start(bool withTimeout) {
   if (s_active) return;
+  webcfg::lock();                        // the setup page takes over port 80
   snprintf(s_ap, sizeof(s_ap), "HomelabDisplay-%04X", (unsigned)((ESP.getEfuseMac() >> 32) & 0xFFFF));
   char text[64];
   snprintf(text, sizeof(text), "WIFI:T:nopass;S:%s;;", s_ap);
-  makeQr(s_qrJoin, text);
-  makeQr(s_qrPage, "http://192.168.4.1");
+  s_qrJoin.make(text);
+  s_qrPage.make("http://192.168.4.1");
 
   s_wm = new SetupManager();
   s_wm->setDebugOutput(false);           // our own log lines are enough
@@ -287,9 +266,6 @@ uint32_t closesInMs() {
 }
 
 int qrSize() { return currentQr().n; }
-bool qrModule(int x, int y) {
-  const Qr& q = currentQr();
-  return x >= 0 && y >= 0 && x < q.n && y < q.n && q.m[y * q.n + x];
-}
+bool qrModule(int x, int y) { return currentQr().module(x, y); }
 
 }  // namespace portal
