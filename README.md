@@ -20,7 +20,7 @@ Want to change the code? See [docs/BUILDING.md](docs/BUILDING.md).
 ## Install from your browser
 
 1. Set up Prometheus and node_exporter first (see [Server side](#server-side)).
-2. Open the **[installer page](https://pymick.github.io/lilygo-tdisplay-s3-node-monitor/)**
+2. Open the **[installer page](https://pymick.github.io/lilygo-tdisplay-s3-prometheus-monitor/)**
    in Chrome or Edge on a computer (Firefox, Safari and phones can't flash over USB).
 3. Connect the display by USB-C, click **Connect and install** and pick its port.
    - First install: tick **Erase device** when asked.

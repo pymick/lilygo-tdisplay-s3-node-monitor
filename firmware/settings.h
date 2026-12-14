@@ -5,7 +5,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "1.9.0"
+#define FW_VERSION "1.9.1"
 
 // Board pins, checked against LilyGO's T-Display-S3 pin_config.h
 // (examples/*/pin_config.h) and the pin map in their README.
@@ -196,7 +196,7 @@ struct NodeAlias {
 // browser installer). Release builds of a fork point at the fork's own page.
 // "" turns the update button off.
 #ifndef UPDATE_URL
-  #define UPDATE_URL "https://pymick.github.io/lilygo-tdisplay-s3-node-monitor/update.json"
+  #define UPDATE_URL "https://pymick.github.io/lilygo-tdisplay-s3-prometheus-monitor/update.json"
 #endif
 #ifndef UPDATE_CONFIRM_MS
   #define UPDATE_CONFIRM_MS 30000    // a new firmware counts as good after this long on Wi-Fi

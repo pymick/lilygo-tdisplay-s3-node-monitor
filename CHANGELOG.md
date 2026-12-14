@@ -3,7 +3,15 @@
 All notable changes to the firmware. Versions follow `FW_VERSION` in
 `settings.h`; each release on GitHub is tagged `v<version>`.
 
-## 1.9.0 - unreleased
+## 1.9.1 - 2026-12-14
+
+- The project is now called **lilygo-tdisplay-s3-prometheus-monitor**. The
+  installer page and updates come from the new address. A display on 1.9.0
+  or older cannot find updates any more: install 1.9.1 once from the
+  [installer page](https://pymick.github.io/lilygo-tdisplay-s3-prometheus-monitor/),
+  without Erase, and the settings are kept.
+
+## 1.9.0 - 2026-12-14
 
 - The runner night animation is gone. The night screen now picks from cube
   grid, square tunnel and infinite zoom. A display set to the runner shows a
@@ -68,7 +76,7 @@ All notable changes to the firmware. Versions follow `FW_VERSION` in
 First public release.
 
 - **Install from the browser**: the
-  [installer page](https://pymick.github.io/lilygo-tdisplay-s3-node-monitor/)
+  [installer page](https://pymick.github.io/lilygo-tdisplay-s3-prometheus-monitor/)
   flashes the firmware over USB from Chrome or Edge, no build tools needed.
   An update keeps the settings.
 - Machines are named after their hostname (`node_uname_info` from
