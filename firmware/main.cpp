@@ -21,10 +21,13 @@
 //    improv.*        Wi-Fi setup over USB from the browser installer (Improv Serial)
 //    fwupdate.*      firmware updates from GitHub, started from the settings page
 //    qr.*            QR codes for the screens above
+//    night_savers.h  the night animations
+//    update_roots.h  certificates for the update download (scripts/make_roots.py)
 //
 //  The loop below never blocks: all network I/O happens in the background
 //  task, so the buttons stay responsive even while Prometheus times out.
 // =============================================================================
+#include <Arduino.h>
 #include <esp_arduino_version.h>
 #include "settings.h"
 #include "cfg.h"

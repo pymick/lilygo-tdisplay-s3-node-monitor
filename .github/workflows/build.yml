@@ -2,7 +2,7 @@
 # 1. without user_config.h: the generic firmware, set up on the device
 #    (from the phone). These binaries are uploaded as a build artifact.
 #    Releases are made by release.yml, from a version tag.
-# 2. with user_config.example.h, to check that the template still compiles.
+# 2. with firmware/user_config.example.h, to check that the template still compiles.
 name: Build firmware
 
 on:
@@ -46,12 +46,12 @@ jobs:
 
       - name: Check that the example config compiles
         run: |
-          cp user_config.example.h user_config.h
+          cp firmware/user_config.example.h firmware/user_config.h
           pio run -e t-display-s3
 
       - name: Firmware version
         id: version
-        run: echo "fw=$(grep -oP '#define FW_VERSION "\K[^"]+' settings.h)" >> "$GITHUB_OUTPUT"
+        run: echo "fw=$(grep -oP '#define FW_VERSION "\K[^"]+' firmware/settings.h)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:

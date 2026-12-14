@@ -5,7 +5,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "1.8.1"
+#define FW_VERSION "1.9.0"
 
 // Board pins, checked against LilyGO's T-Display-S3 pin_config.h
 // (examples/*/pin_config.h) and the pin map in their README.
@@ -174,10 +174,7 @@ struct NodeAlias {
   #define NIGHT_WAKE_MS (15UL * 60UL * 1000UL)
 #endif
 #ifndef NIGHT_SAVER
-  #define NIGHT_SAVER 0             // 0 = random each time, 1..4 = fixed animation
-#endif
-#ifndef NIGHT_SPRITE_SCALE
-  #define NIGHT_SPRITE_SCALE 2      // one PNG pixel = 2 x 2 display pixels
+  #define NIGHT_SAVER 0             // 0 = random each time, 2..4 = fixed animation
 #endif
 #ifndef NIGHT_BACKLIGHT_LEVEL
   #define NIGHT_BACKLIGHT_LEVEL BACKLIGHT_LEVEL
@@ -227,8 +224,12 @@ struct NodeAlias {
 #ifndef COLOR_TRACK
   #define COLOR_TRACK RGB565(0x44, 0x44, 0x44)   // dashed dividers
 #endif
-#ifndef COLOR_OK
-  #define COLOR_OK RGB565(0xC0, 0xFF, 0x00)      // accent + healthy
+// Accent colour (prompts, healthy values) as 0xRRGGBB. Also on the settings page.
+#ifdef COLOR_OK
+  #warning "COLOR_OK is no longer used: set ACCENT_COLOR 0xRRGGBB in user_config.h"
+#endif
+#ifndef ACCENT_COLOR
+  #define ACCENT_COLOR 0xC0FF00
 #endif
 #ifndef COLOR_WARN
   #define COLOR_WARN RGB565(0xFF, 0xB0, 0x00)

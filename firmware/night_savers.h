@@ -1,13 +1,11 @@
 // =============================================================================
-//  Night screen savers 2-4: ports of nightsavers/*.html (three.js) to plain C++
+//  Night screen savers 2-4 (cube grid, square tunnel, infinite zoom)
 //
 //  Each saver draws white lines or points into an 8-bit grey buffer
 //  (0 = background, 255 = white, W x H, row by row). ui.cpp clears the buffer,
 //  calls one saver and copies the result into the frame. Where shapes overlap,
 //  the brighter one wins, so the drawing order does not matter.
-//
-//  The constants at the top of each saver are the same as in the HTML files,
-//  so a change tried out in the browser can be copied straight across.
+//  The constants at the top of each saver set its look and speed.
 // =============================================================================
 #pragma once
 #include <stdint.h>

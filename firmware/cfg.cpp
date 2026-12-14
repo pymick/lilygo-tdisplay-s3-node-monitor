@@ -60,12 +60,13 @@ const Def DEFS[] = {
   NUM   ("backlight",    backlight,    0, 255,       "display",    "brightness 0..255"),
   TEXT  ("prompt_user",  promptUser,   "display",    "top strip: <user>@host"),
   TEXT  ("prompt_host",  promptHost,   "display",    "top strip: user@<host>"),
+  TEXT  ("accent",       accent,       "display",    "accent colour #rrggbb: prompts, healthy values"),
 
   BOOL  ("night_mode",   nightMode,    "night",      "animation at night"),
   NUM   ("night_start",  nightStart,   0, 23,        "night",      "from this hour"),
   NUM   ("night_end",    nightEnd,     0, 23,        "night",      "until this hour"),
   NUM   ("night_wake",   nightWakeMin, 1, 1440,      "night",      "minutes the stats stay after a button press"),
-  NUM   ("night_saver",  nightSaver,   0, 4,         "night",      "0 random, 1 runner, 2 cube grid, 3 tunnel, 4 zoom"),
+  NUM   ("night_saver",  nightSaver,   0, 4,         "night",      "0 random, 2 cube grid, 3 tunnel, 4 zoom"),
   NUM   ("night_bl",     nightBacklight, 0, 255,     "night",      "brightness at night 0..255"),
 };
 const size_t DEF_COUNT = sizeof(DEFS) / sizeof(DEFS[0]);
@@ -125,6 +126,7 @@ void setDefaults(Config& c) {
   c.backlight = BACKLIGHT_LEVEL;
   copyText(c.promptUser, sizeof(c.promptUser), PROMPT_USER);
   copyText(c.promptHost, sizeof(c.promptHost), PROMPT_HOST);
+  snprintf(c.accent, sizeof(c.accent), "#%06lx", (unsigned long)(ACCENT_COLOR & 0xFFFFFF));
 
   c.nightMode = NIGHT_MODE;
   c.nightStart = NIGHT_START_HOUR;
@@ -187,6 +189,21 @@ bool parseBool(const String& s, bool& out) {
   return false;
 }
 
+// "#c0ff00", "C0FF00" or "0xc0ff00" -> "#c0ff00"
+bool parseColor(String v, char* out, size_t size, String& err) {
+  if (v.startsWith("#")) v.remove(0, 1);
+  else if (v.startsWith("0x") || v.startsWith("0X")) v.remove(0, 2);
+  bool ok = v.length() == 6;
+  for (size_t i = 0; ok && i < v.length(); i++) ok = isxdigit((unsigned char)v[i]);
+  if (!ok) {
+    err = "expected a colour like #c0ff00";
+    return false;
+  }
+  v.toLowerCase();
+  copyText(out, size, ("#" + v).c_str());
+  return true;
+}
+
 // Parse `text` into the field of `c`. Returns false (and why) if invalid.
 bool apply(const Def& d, const char* text, Config& c, String& err) {
   uint8_t* p = reinterpret_cast<uint8_t*>(&c) + d.off;
@@ -206,6 +223,7 @@ bool apply(const Def& d, const char* text, Config& c, String& err) {
       // fall through: stored as text
     case Type::Text:
     case Type::Secret:
+      if (strcmp(d.f.key, "accent") == 0) return parseColor(v, reinterpret_cast<char*>(p), d.size, err);
       if (strcmp(d.f.key, "prom_host") == 0 && (v.indexOf(':') >= 0 || v.indexOf('/') >= 0)) {
         err = "only the IP or name, without http:// or :port (the port is prom_port)";
         return false;

@@ -59,6 +59,7 @@ struct Config {
   uint8_t backlight;             // 0..255
   char promptUser[16];           // "user@host" in the top strip
   char promptHost[16];
+  char accent[8];                // "#rrggbb": prompts and healthy values
 
   // Night screen
   bool nightMode;

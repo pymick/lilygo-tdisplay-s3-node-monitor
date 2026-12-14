@@ -7,8 +7,7 @@
 #include "webcfg.h"
 #include "model.h"
 #include "net.h"
-#include "night_sprites.h"   // generated from sprites/*.png by tools/sprites/convert.ps1
-#include "night_savers.h"    // cube grid, square tunnel, infinite zoom (ports of nightsavers/*.html)
+#include "night_savers.h"    // cube grid, square tunnel, infinite zoom
 
 // "Glass terminal" look: a monospace CLI layout on black, with frosted-glass
 // panels floating over two soft colour blobs. The glass, glow and blob effects
@@ -28,6 +27,7 @@ bool s_sprOk = false;
 bool s_fx = false;                 // 16-bit buffer available: glass, glow, blobs
 uint16_t* s_fb = nullptr;          // sprite pixels, RGB565 byte-swapped (TFT_eSPI layout)
 uint16_t* s_bg = nullptr;          // pre-rendered background, same layout
+uint16_t colorOk = RGB565(0xC0, 0xFF, 0x00);   // accent + healthy, from cfg.accent in begin()
 
 const int W = 320;
 const int H = 170;
@@ -46,7 +46,7 @@ uint8_t s_page = 0;
 uint8_t s_bootKey = 0;                        // boot screen: 1 = upper, 2 = lower pressed
 uint32_t s_lastPress = 0;                     // last real button press, 0 = none yet (night screen)
 bool s_nightOn = false;                       // night animation shown in the last frame
-uint8_t s_saver = 0;                          // night saver running now (1..NIGHT_SAVER_COUNT)
+uint8_t s_saver = 0;                          // night saver running now (2..4, see "night")
 uint32_t s_saverT0 = 0, s_saverSeed = 1;      // when it started, its random pattern
 uint8_t* s_gray = nullptr;                    // W x H grey buffer for savers 2-4
 int s_backlight = -1;                         // level last written to the backlight PWM
@@ -241,12 +241,12 @@ uint16_t levelColor(float v, float warn, float crit) {
   if (isnan(v)) return COLOR_DIM;
   if (v >= crit) return COLOR_CRIT;
   if (v >= warn) return COLOR_WARN;
-  return COLOR_OK;
+  return colorOk;
 }
 
 uint16_t stateColor(NodeState s) {
   switch (s) {
-    case NodeState::Up: return COLOR_OK;
+    case NodeState::Up: return colorOk;
     case NodeState::Down: return COLOR_CRIT;
     default: return COLOR_DIM;
   }
@@ -367,7 +367,7 @@ void hugeTempAt(float t, int xr, int yb, uint16_t col) {
 uint16_t valueColor(float v, float warn, float crit, bool stale) {
   if (stale) return COLOR_MUTED;
   const uint16_t c = levelColor(v, warn, crit);
-  return c == COLOR_OK ? COLOR_TEXT : c;
+  return c == colorOk ? COLOR_TEXT : c;
 }
 
 // Thick version of asciiBar for the glance views: thin brackets, cells of
@@ -485,7 +485,7 @@ uint16_t healthStr(char* b, size_t n, const Model& m) {
   char c[16];
   clockNow(c, sizeof(c));
   snprintf(b, n, "%d/%d up  %s", up, m.count, c);
-  return anyDown ? COLOR_CRIT : (m.count > 0 && up == m.count ? COLOR_OK : COLOR_DIM);
+  return anyDown ? COLOR_CRIT : (m.count > 0 && up == m.count ? colorOk : COLOR_DIM);
 }
 
 // --------------------------------------------------------------- overview ----
@@ -538,7 +538,7 @@ void glancePanel(const Node& n, const Model& m, int y0, int y1, uint32_t now) {
   fMono2();
   const char* st = stateWord(n, stale);
   const int sw = spr.textWidth(st);
-  text(st, rx, nb - 14, down ? COLOR_CRIT : (n.state == NodeState::Up && !stale ? COLOR_OK : COLOR_MUTED), TR_DATUM);
+  text(st, rx, nb - 14, down ? COLOR_CRIT : (n.state == NodeState::Up && !stale ? colorOk : COLOR_MUTED), TR_DATUM);
   fHuge();
   char name[24];
   fit(name, sizeof(name), n.name, rx - sw - 12 - (lx + 16));
@@ -695,7 +695,7 @@ void drawOverview(const Model& m, uint32_t now) {
   if (drawTrouble(m)) return;
   if (pages > 1) {
     fMono();
-    int x = textAt("> ", 4, HINT_Y, COLOR_OK);
+    int x = textAt("> ", 4, HINT_Y, colorOk);
     x = hintKey(x, 1, nullptr, "last");
     x = hintKey(x, 2, nullptr, "first node");
     snprintf(b, sizeof(b), "pg %d/%d", s_page + 1, pages);
@@ -758,13 +758,13 @@ void nodePanel(const Node& n, const Model& m, uint32_t now) {
 
   // "> hostname" and its state
   fName();
-  const int nx = textAt(">", lx, MAIN_Y + 6, COLOR_OK) + 4;
+  const int nx = textAt(">", lx, MAIN_Y + 6, colorOk) + 4;
   char name[24];
   fit(name, sizeof(name), n.name, 150);
   text(name, nx, MAIN_Y + 6, COLOR_TEXT);
   fMono();
   const char* st = down ? "down" : (n.state == NodeState::Up ? (stale ? "stale" : "online") : "unknown");
-  text(st, rx, MAIN_Y + 9, down ? COLOR_CRIT : (stale ? COLOR_MUTED : COLOR_OK), TR_DATUM);
+  text(st, rx, MAIN_Y + 9, down ? COLOR_CRIT : (stale ? COLOR_MUTED : colorOk), TR_DATUM);
   glowDot(rx - spr.textWidth(st) - 7, MAIN_Y + 12, stateColor(n.state));
   dashes(lx, rx, MAIN_Y + 24);
 
@@ -840,7 +840,7 @@ void drawDetail(const Model& m, int idx, uint32_t now) {
 
   if (drawTrouble(m)) return;
   fMono();
-  int x = textAt("> ", 4, HINT_Y, COLOR_OK);
+  int x = textAt("> ", 4, HINT_Y, colorOk);
   x = hintKey(x, 1, nullptr, "prev");
   x = hintKey(x, 2, nullptr, "next");
   x = hintKey(x, 0, "hold", "back");
@@ -944,11 +944,11 @@ void asciiLogo(const char* word, int x, int y) {
 // Also an orientation check: the labels on the right must point at the two
 // buttons and the USB-C port. Pressing a button highlights its label.
 void edgeLabel(const char* s, int y, bool hot) {
-  const uint16_t col = hot ? COLOR_OK : COLOR_MUTED;
+  const uint16_t col = hot ? colorOk : COLOR_MUTED;
   fMono();
   text(s, W - 12, y, col, MR_DATUM);
   spr.fillTriangle(W - 8, y - 4, W - 8, y + 4, W - 3, y, col);
-  if (hot) glowDot(W - 6, y, COLOR_OK, 0.1f, 9.0f, 0.35f);
+  if (hot) glowDot(W - 6, y, colorOk, 0.1f, 9.0f, 0.35f);
 }
 
 void drawBoot(uint32_t now) {
@@ -956,21 +956,21 @@ void drawBoot(uint32_t now) {
   asciiLogo("HOMELAB", 8, 16);
   fMono();
   int x = textAt("display ", 8, 66, COLOR_MUTED);
-  text("v" FW_VERSION, x, 66, COLOR_OK);
+  text("v" FW_VERSION, x, 66, colorOk);
 
   const int ty = 84;
-  x = textAt("$ ", 8, ty, COLOR_OK);
+  x = textAt("$ ", 8, ty, colorOk);
   x = textAt("wifi ", x, ty, COLOR_TEXT);
-  if (net::connected()) text(WiFi.localIP().toString().c_str(), x + CW, ty, COLOR_OK);
+  if (net::connected()) text(WiFi.localIP().toString().c_str(), x + CW, ty, colorOk);
   else text("connecting...", x + CW, ty, COLOR_WARN);
   snprintf(b, sizeof(b), "  ssid  %s", cfg.wifiSsid[0] ? cfg.wifiSsid : "not set");
   text(b, 8, ty + 10, COLOR_MUTED);
-  x = textAt("$ ", 8, ty + 22, COLOR_OK);
+  x = textAt("$ ", 8, ty + 22, colorOk);
   x = textAt("prom ", x, ty + 22, COLOR_TEXT);
   if (cfg.promHost[0]) snprintf(b, sizeof(b), "%s:%d", cfg.promHost, cfg.promPort);
   else strlcpy(b, "not set", sizeof(b));
   text(b, x + CW, ty + 22, COLOR_MUTED);
-  x = textAt("$ ", 8, ty + 32, COLOR_OK);
+  x = textAt("$ ", 8, ty + 32, colorOk);
   x = textAt("ota  ", x, ty + 32, COLOR_TEXT);
   snprintf(b, sizeof(b), "%s.local", cfg.hostname);
   text(b, x + CW, ty + 32, COLOR_MUTED);
@@ -993,12 +993,12 @@ void drawBoot(uint32_t now) {
 // From night_start to night_end (local time) a looping animation
 // replaces the stats. A button press shows the stats for night_wake minutes.
 // night_saver picks the animation; 0 = a random one each time it starts.
-//   1  runner         sprites from sprites/*.png (night_sprites.h)
-//   2  cube grid      night_savers.h, ports of nightsavers/*.html
+//   2  cube grid      (night_savers.h)
 //   3  square tunnel
 //   4  infinite zoom
+// 1 was a pixel-art runner until 1.9.0: a saved 1 now means random too.
 
-const uint8_t NIGHT_SAVER_COUNT = 4;
+const uint8_t NIGHT_SAVER_FIRST = 2, NIGHT_SAVER_LAST = 4;
 
 bool nightHours() {
   if (!cfg.nightMode || cfg.nightStart == cfg.nightEnd || !model::timeValid()) return false;
@@ -1015,89 +1015,12 @@ bool nightAnim(uint32_t now) {
   return nightHours() && (s_lastPress == 0 || now - s_lastPress >= cfg.nightWakeMin * 60000UL);
 }
 
-void drawSprite(const Sprite& s, int x, int y, int sc) {
-  for (int j = 0; j < s.h; j++)
-    for (int i = 0; i < s.w; i++) {
-      const uint16_t c = s.px[j * s.w + i];
-      if (c == SPRITE_CLEAR) continue;
-      if (sc == 1) spr.drawPixel(x + i, y + j, c);
-      else spr.fillRect(x + i * sc, y + j * sc, sc, sc, c);
-    }
-}
-
-const uint32_t NIGHT_LOOP_MS = 4000;   // one seamless loop of the animation
-
-// Saver 1: the runner
-void drawRunner(uint32_t now) {
-  const int sc = NIGHT_SPRITE_SCALE;
-  const uint32_t t = now % NIGHT_LOOP_MS;
-
-  // Stars: fixed, each one flashes briefly once per loop
-  static const int16_t STARS[][2] = {{18, 44}, {46, 24}, {74, 58}, {98, 34}, {126, 50}, {152, 20},
-                                     {178, 64}, {204, 38}, {228, 58}, {296, 66}, {308, 34}, {120, 78},
-                                     {58, 84}, {272, 86}, {160, 92}, {236, 18}};
-  const int nStars = sizeof(STARS) / sizeof(STARS[0]);
-  for (int i = 0; i < nStars; i++) {
-    const int x = STARS[i][0], y = STARS[i][1];
-    const uint32_t phase = (t / 250 + (uint32_t)i * 5) % 16;   // 16 steps per loop
-    if (phase == 0) {
-      spr.drawPixel(x, y, COLOR_TEXT);
-      spr.drawPixel(x - 1, y, COLOR_MUTED);
-      spr.drawPixel(x + 1, y, COLOR_MUTED);
-      spr.drawPixel(x, y - 1, COLOR_MUTED);
-      spr.drawPixel(x, y + 1, COLOR_MUTED);
-    } else {
-      spr.drawPixel(x, y, (i & 1) ? COLOR_MUTED : COLOR_DIM);
-    }
-  }
-  drawSprite(SPR_MOON, W - 26 - SPR_MOON.w * sc, 14, sc);
-
-  // Ground: dashes and pebbles scrolling left. One loop moves exactly D px,
-  // a multiple of the dash pitch, so the loop is seamless.
-  const int GY = 148;
-  const int obW = (SPR_OBSTACLE_1.w > SPR_OBSTACLE_2.w ? SPR_OBSTACLE_1.w : SPR_OBSTACLE_2.w) * sc;
-  const int obH = (SPR_OBSTACLE_1.h > SPR_OBSTACLE_2.h ? SPR_OBSTACLE_1.h : SPR_OBSTACLE_2.h) * sc;
-  const int D = W + ((obW + 8 + 5) / 6) * 6;
-  const int off = (int)((uint64_t)t * D / NIGHT_LOOP_MS);
-  for (int gx = -(off % 6); gx < W; gx += 6) spr.drawFastHLine(gx, GY, 3, COLOR_MUTED);
-  static const int16_t PEBBLES[] = {9, 37, 70, 104, 131, 166, 203, 229, 262, 300, 331};
-  for (int16_t p : PEBBLES) {
-    const int px = ((p - off) % D + D) % D;
-    if (px < W) spr.drawPixel(px, GY + 3 + (p % 3), COLOR_DIM);
-  }
-
-  // Two obstacles half a loop apart; the runner jumps over each with a
-  // parabola timed from the obstacle's position, so it never misses
-  const Sprite* obs[2] = {&SPR_OBSTACLE_1, &SPR_OBSTACLE_2};
-  const int rx = 40, rw = SPR_RUNNER_RUN_1.w * sc;
-  const int jumpH = obH + 24;
-  int lift = 0;
-  for (int k = 0; k < 2; k++) {
-    const Sprite& o = *obs[k];
-    const int ow = o.w * sc;
-    const int ox = W - ((off + k * D / 2) % D);
-    drawSprite(o, ox, GY + 1 - o.h * sc, sc);
-    const int a = rx + rw + 30, bnd = rx - ow - 20;   // in the air while bnd < ox <= a
-    if (ox <= a && ox > bnd) {
-      const float p = (float)(a - ox) / (float)(a - bnd);
-      const int h = (int)(jumpH * 4.0f * p * (1.0f - p));
-      if (h > lift) lift = h;
-    }
-  }
-  const Sprite& r = lift > 0 ? SPR_RUNNER_JUMP : (((t / 125) & 1) ? SPR_RUNNER_RUN_2 : SPR_RUNNER_RUN_1);
-  drawSprite(r, rx, GY + 1 - r.h * sc - lift, sc);
-}
-
-// Savers 2-4 draw into a grey buffer (night_savers.h), which is then tinted
+// The savers draw into a grey buffer (night_savers.h), which is then tinted
 // from COLOR_BG to white and copied into the frame
 void drawGraySaver(uint32_t now) {
   const size_t n = (size_t)W * H;
   if (!s_gray) s_gray = (uint8_t*)(psramFound() ? ps_malloc(n) : malloc(n));
-  if (!s_gray) {                                   // no memory: the runner instead
-    s_saver = 1;
-    drawRunner(now);
-    return;
-  }
+  if (!s_gray) return;                             // no memory: just the clock on black
   memset(s_gray, 0, n);
   saver::Gray g = {s_gray, W, H};
   const float sec = (now - s_saverT0) / 1000.0f;
@@ -1134,11 +1057,11 @@ void drawGraySaver(uint32_t now) {
 void nightStart(uint32_t now) {
   s_saverT0 = now;
   s_saverSeed = (uint32_t)random(0x7FFFFFFF) | 1;
-  if (cfg.nightSaver >= 1) {
+  if (cfg.nightSaver >= NIGHT_SAVER_FIRST && cfg.nightSaver <= NIGHT_SAVER_LAST) {
     s_saver = cfg.nightSaver;
   } else {                                         // random, but never the same one twice in a row
     uint8_t k;
-    do k = (uint8_t)(1 + random(NIGHT_SAVER_COUNT));
+    do k = (uint8_t)(NIGHT_SAVER_FIRST + random(NIGHT_SAVER_LAST - NIGHT_SAVER_FIRST + 1));
     while (k == s_saver);
     s_saver = k;
   }
@@ -1147,8 +1070,7 @@ void nightStart(uint32_t now) {
 
 void drawNight(const Model& m, uint32_t now) {
   spr.fillSprite(COLOR_BG);
-  if (s_saver <= 1) drawRunner(now);
-  else drawGraySaver(now);
+  drawGraySaver(now);
 
   // Clock and overall health in the corner, hint in the other one
   char b[40], c[16];
@@ -1156,14 +1078,12 @@ void drawNight(const Model& m, uint32_t now) {
   clockNow(c, sizeof(c));
   snprintf(b, sizeof(b), "%d/%d up", model::upCount(), m.count);
   const char* hint = "any key: stats";
-  if (s_saver > 1) {                               // keep the text readable over the lines
-    fMono2();
-    const int cw = spr.textWidth(c);
-    fMono();
-    spr.fillRect(0, 0, 22 + cw + 8 + spr.textWidth(b) + 6, 28, COLOR_BG);
-    const int hw = spr.textWidth(hint);
-    spr.fillRect(W - 6 - hw - 6, H - 14, hw + 12, 14, COLOR_BG);
-  }
+  fMono2();                                        // keep the text readable over the lines
+  const int cw = spr.textWidth(c);
+  fMono();
+  spr.fillRect(0, 0, 22 + cw + 8 + spr.textWidth(b) + 6, 28, COLOR_BG);
+  const int hw = spr.textWidth(hint);
+  spr.fillRect(W - 6 - hw - 6, H - 14, hw + 12, 14, COLOR_BG);
   glowDot(12, 15, dot ? dot : COLOR_DIM);
   fMono2();
   int x = textAt(c, 22, 8, COLOR_MUTED);
@@ -1205,10 +1125,10 @@ void drawSetup(uint32_t now) {
   uint16_t stateCol = COLOR_WARN;
   switch (st) {
     case Stage::Waiting: break;
-    case Stage::Joined: state = "phone connected"; stateCol = COLOR_OK; break;
+    case Stage::Joined: state = "phone connected"; stateCol = colorOk; break;
     case Stage::Joining: state = "joining"; break;
     case Stage::Failed: state = "not joined"; stateCol = COLOR_CRIT; break;
-    case Stage::Saved: state = "saved"; stateCol = COLOR_OK; break;
+    case Stage::Saved: state = "saved"; stateCol = colorOk; break;
   }
   drawTop("wifi-setup", state, stateCol);
 
@@ -1217,7 +1137,7 @@ void drawSetup(uint32_t now) {
   glass(tx - 6, MAIN_Y + 2, W - tx + 2, H - MAIN_Y - 6, 9);
   fMono();
   int y = MAIN_Y + 10;
-  int x = textAt("$ ", tx, y, COLOR_OK);
+  int x = textAt("$ ", tx, y, colorOk);
   textAt("wifi-setup", x, y, COLOR_TEXT);
   y += 16;
 
@@ -1227,13 +1147,13 @@ void drawSetup(uint32_t now) {
 
   switch (st) {
     case Stage::Saved:
-      text("saved", tx, y, COLOR_OK);
+      text("saved", tx, y, colorOk);
       text("restarting and joining", tx, y + 16, COLOR_TEXT);
       text("your wi-fi...", tx, y + 26, COLOR_TEXT);
       return;
     case Stage::Joining:
       text("joining your wi-fi", tx, y, COLOR_TEXT);
-      text(net, tx, y + 10, COLOR_OK);
+      text(net, tx, y + 10, colorOk);
       text("# takes up to 20 s", tx, y + 26, COLOR_MUTED);
       text("# the phone may drop off", tx, y + 42, COLOR_MUTED);
       text("# the hotspot: that's ok", tx, y + 52, COLOR_MUTED);
@@ -1250,20 +1170,20 @@ void drawSetup(uint32_t now) {
       text("try again:", tx, y, COLOR_TEXT);
       if (portal::phoneOn()) {
         text("  scan this code or", tx, y + 10, COLOR_TEXT);
-        text("  open 192.168.4.1", tx, y + 20, COLOR_OK);
+        text("  open 192.168.4.1", tx, y + 20, colorOk);
       } else {
         text("  join the hotspot", tx, y + 10, COLOR_TEXT);
         snprintf(b, sizeof(b), "  %s", portal::apName());
-        text(b, tx, y + 20, COLOR_OK);
+        text(b, tx, y + 20, colorOk);
       }
       y += 36;
       break;
     case Stage::Joined:
-      text("v phone connected", tx, y, COLOR_OK);
+      text("v phone connected", tx, y, colorOk);
       y += 16;
       text("2 page did not open?", tx, y, COLOR_TEXT);
       text("  scan this code or", tx, y + 10, COLOR_TEXT);
-      text("  open 192.168.4.1", tx, y + 20, COLOR_OK);
+      text("  open 192.168.4.1", tx, y + 20, colorOk);
       y += 34;
       text("3 pick your wi-fi, add", tx, y, COLOR_TEXT);
       text("  prometheus, save", tx, y + 10, COLOR_TEXT);
@@ -1273,7 +1193,7 @@ void drawSetup(uint32_t now) {
       text("1 scan with the phone", tx, y, COLOR_TEXT);
       text("  camera to join", tx, y + 10, COLOR_TEXT);
       snprintf(b, sizeof(b), "  %s", portal::apName());
-      text(b, tx, y + 20, COLOR_OK);
+      text(b, tx, y + 20, colorOk);
       text("  # or join it in the", tx, y + 30, COLOR_MUTED);
       text("  # wi-fi settings", tx, y + 40, COLOR_MUTED);
       y += 54;
@@ -1320,9 +1240,9 @@ void drawMenu(uint32_t now) {
   for (int i = 0; i < 2; i++) {
     const bool sel = i == s_menuSel;
     const int y = MAIN_Y + 4 + i * (h + gap);
-    glass(6, y, W - 12, h, 10, sel ? COLOR_OK : 0, sel ? 1.6f : 1.0f);
+    glass(6, y, W - 12, h, 10, sel ? colorOk : 0, sel ? 1.6f : 1.0f);
     fMono2();
-    text(sel ? ">" : " ", 18, y + 12, COLOR_OK);
+    text(sel ? ">" : " ", 18, y + 12, colorOk);
     text(items[i].title, 42, y + 12, sel ? COLOR_TEXT : COLOR_MUTED);
     fMono();
     text(items[i].desc, 42, y + 36, items[i].descCol);
@@ -1330,11 +1250,11 @@ void drawMenu(uint32_t now) {
       char t[16], o[24];
       timeLeft(t, sizeof(t), webcfg::openForMs());
       snprintf(o, sizeof(o), "open %s", t);
-      text(o, W - 18, y + 12, COLOR_OK, TR_DATUM);
+      text(o, W - 18, y + 12, colorOk, TR_DATUM);
     }
   }
   fMono();
-  int x = textAt("> ", 4, HINT_Y, COLOR_OK);
+  int x = textAt("> ", 4, HINT_Y, colorOk);
   x = hintKey(x, 1, nullptr, "up");
   x = hintKey(x, 2, nullptr, "down");
   x = hintKey(x, 0, "wait", "open");
@@ -1347,13 +1267,13 @@ void drawSettings(uint32_t now) {
   char b[48];
   const char* addr = webcfg::address();
   const bool online = addr[0] != '\0';
-  drawTop("settings", online ? "page open" : "no wi-fi", online ? COLOR_OK : COLOR_CRIT);
+  drawTop("settings", online ? "page open" : "no wi-fi", online ? colorOk : COLOR_CRIT);
 
   const int tx = online ? qrLeft(webcfg::qrSize(), webcfg::qrModule) : 14;
   glass(tx - 6, MAIN_Y + 2, W - tx + 2, H - MAIN_Y - 6, 9);
   fMono();
   int y = MAIN_Y + 10;
-  int x = textAt("$ ", tx, y, COLOR_OK);
+  int x = textAt("$ ", tx, y, colorOk);
   textAt("settings", x, y, COLOR_TEXT);
   y += 16;
   if (!online) {
@@ -1373,7 +1293,7 @@ void drawSettings(uint32_t now) {
   text("# or type in a browser:", tx, y, COLOR_MUTED);
   char a[32];
   fit(a, sizeof(a), addr, W - tx - 8);
-  text(a, tx, y + 10, COLOR_OK);
+  text(a, tx, y + 10, colorOk);
   y += 26;
   char t[16];
   timeLeft(t, sizeof(t), webcfg::openForMs());
@@ -1464,6 +1384,9 @@ void begin() {
     for (int j = 0; j < (LCD_INIT[i].len & 0x7F); j++) tft.writedata(LCD_INIT[i].data[j]);
     if (LCD_INIT[i].len & 0x80) delay(120);
   }
+  const uint32_t accent = strtoul(cfg.accent + 1, nullptr, 16);   // "#rrggbb"
+  colorOk = RGB565((accent >> 16) & 0xFF, (accent >> 8) & 0xFF, accent & 0xFF);
+
   tft.setRotation(cfg.rotation);
   tft.fillScreen(TFT_BLACK);
 
@@ -1602,12 +1525,12 @@ void otaScreen(int pct, const char* msg, const char* cmd) {
   beginFrame();
   glass(4, 30, W - 8, 100, 10, pct < 0 ? COLOR_CRIT : 0, pct < 0 ? 1.6f : 1.0f);
   fMono();
-  int x = textAt("$ ", 14, 42, COLOR_OK);
+  int x = textAt("$ ", 14, 42, colorOk);
   textAt(cmd, x, 42, COLOR_TEXT);
   dashes(14, W - 14, 56);
   text(msg, 14, 64, pct < 0 ? COLOR_CRIT : COLOR_MUTED);
   if (pct >= 0) {
-    asciiBar(14, 84, 40, (float)pct, COLOR_OK);
+    asciiBar(14, 84, 40, (float)pct, colorOk);
     char b[16];
     snprintf(b, sizeof(b), "%d%%", pct);
     text(b, W - 14, 84, COLOR_TEXT, TR_DATUM);

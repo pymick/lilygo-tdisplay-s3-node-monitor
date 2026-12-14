@@ -38,7 +38,7 @@
 #define WIFI_REBOOT_AFTER_MS     (30UL * 60UL * 1000UL)
 
 // ------------------------------------------------------------------ OTA ------
-// Password the Arduino IDE asks for when you upload over the network.
+// Password for uploads over the network (pio run -e ota -t upload).
 // Empty string = no password (not recommended).
 #define OTA_PASSWORD       "change-me"
 
@@ -148,7 +148,6 @@ static const NodeAlias NODE_MAP[] = {
 
 // Which animation runs at night. 0 = a random one each time it starts
 // (night begins, or it comes back after a button press or an alert).
-//   1 = runner (pixel cat jumping over obstacles)
 //   2 = cube grid        3 = square tunnel        4 = infinite zoom
 #define NIGHT_SAVER           0
 
@@ -159,7 +158,7 @@ static const NodeAlias NODE_MAP[] = {
 #define COLOR_MUTED        RGB565(0x6B, 0x6B, 0x6B)   // labels, timestamps, meta
 #define COLOR_DIM          RGB565(0x3A, 0x3A, 0x3A)   // stale values, empty bar cells
 #define COLOR_TRACK        RGB565(0x44, 0x44, 0x44)   // dashed dividers
-#define COLOR_OK           RGB565(0xC0, 0xFF, 0x00)   // accent + healthy
+#define ACCENT_COLOR       0xC0FF00                   // accent + healthy, 0xRRGGBB (also on the settings page)
 #define COLOR_WARN         RGB565(0xFF, 0xB0, 0x00)
 #define COLOR_CRIT         RGB565(0xFF, 0x28, 0x00)
 #define GLOW_COLOR_1       0x000000                   // blob behind the glass, 0xRRGGBB, 0 = none

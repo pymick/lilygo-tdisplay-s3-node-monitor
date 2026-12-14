@@ -37,6 +37,8 @@ input.bad{border-color:var(--crit)}
 .range{display:flex;align-items:center;gap:12px}
 .range input{padding:0;border:0;accent-color:var(--ok)}
 .range span{min-width:4ch;text-align:right}
+.color{display:flex;gap:10px}
+.color input{flex:1;padding:4px 6px;cursor:pointer}
 .err{color:var(--crit);font-size:13px;margin-top:4px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
 details>summary{cursor:pointer;color:var(--muted);margin-top:4px}
@@ -81,13 +83,13 @@ var LAYOUT = [
   ['Display', '', ['backlight', 'rotation', 'prompt_user', 'prompt_host']],
   ['Night', 'A calm animation at night. A button press shows the stats again.',
     ['night_mode', 'night_start', 'night_end', 'night_bl', 'night_saver', 'night_wake']],
-  ['Colours', 'When bars turn amber and red.', ['warn_pct', 'crit_pct', 'temp_warn', 'temp_crit', 'temp_bar_max']],
+  ['Colours', 'The accent colour, and when bars turn amber and red.', ['accent', 'warn_pct', 'crit_pct', 'temp_warn', 'temp_crit', 'temp_bar_max']],
   ['Time', '', ['tz']]
 ];
 var LABEL = {
   prom_host: 'IP or name (without http:// and port)', prom_port: 'Port',
   prom_job: 'Job of node_exporter: node (Docker Compose), node-exporter (Kubernetes)',
-  backlight: 'Brightness', rotation: 'Orientation', prompt_user: 'Top strip: user', prompt_host: 'Top strip: host',
+  accent: 'Accent colour', backlight: 'Brightness', rotation: 'Orientation', prompt_user: 'Top strip: user', prompt_host: 'Top strip: host',
   night_mode: 'Night screen', night_start: 'From', night_end: 'Until', night_bl: 'Brightness at night',
   night_saver: 'Animation', night_wake: 'Minutes the stats stay after a button press',
   warn_pct: 'Amber from %', crit_pct: 'Red from %', temp_warn: 'Amber from °C', temp_crit: 'Red from °C',
@@ -97,7 +99,7 @@ var LABEL = {
 var PAIRS = {warn_pct: 1, crit_pct: 1, temp_warn: 1, temp_crit: 1, night_start: 1, night_end: 1, prompt_user: 1, prompt_host: 1};
 var CHOICES = {
   rotation: [['1', 'USB-C on the right'], ['3', 'USB-C on the left']],
-  night_saver: [['0', 'a different one each night'], ['1', 'runner'], ['2', 'cube grid'], ['3', 'tunnel'], ['4', 'zoom']]
+  night_saver: [['0', 'a different one each night'], ['2', 'cube grid'], ['3', 'tunnel'], ['4', 'zoom']]
 };
 var HOURS = [];
 for (var h = 0; h < 24; h++) HOURS.push(['' + h, (h < 10 ? '0' : '') + h + ':00']);
@@ -174,6 +176,12 @@ function widget(f) {
       var show = function () { pct.textContent = Math.round(input.value * 100 / 255) + '%'; };
       input.addEventListener('input', show); show();
       box = el('div', {class: 'range'}, input, pct);
+    } else if (f.k === 'accent') {
+      // the page takes on the colour while picking; the display after Save
+      input = el('input', {type: 'color', value: f.v});
+      var def = S.accent0 && el('button', {text: 'Default', onclick: function () { input.value = S.accent0; update(); }});
+      box = el('div', {}, el('div', {class: 'color'}, input, def),
+        el('div', {class: 'help', text: 'Prompts, healthy bars and machines that are up.'}));
     } else if (f.t === 'num') {
       input = el('input', {type: 'number', inputmode: 'numeric', min: f.lo, max: f.hi, value: f.v});
     } else if (f.t === 'secret') {
@@ -449,6 +457,7 @@ function update() {
   for (var k in W) { var c = W[k].changed(); W[k].mark(c); if (c) n++; }
   $('count').textContent = n ? n + (n > 1 ? ' changes' : ' change') : 'no changes';
   $('save').disabled = !n || busy;
+  if (W.accent) document.documentElement.style.setProperty('--ok', W.accent.get());
 }
 
 function tick() {

@@ -103,6 +103,9 @@ void handleState() {
   doc["fw"] = FW_VERSION;
   doc["host"] = cfg.hostname;
   doc["left"] = webcfg::openForMs() / 1000;
+  char accent0[8];                              // for the Default button
+  snprintf(accent0, sizeof(accent0), "#%06lx", (unsigned long)(ACCENT_COLOR & 0xFFFFFF));
+  doc["accent0"] = accent0;
   if (fwupdate::enabled()) {
     JsonObject u = doc["update"].to<JsonObject>();
     u["err"] = fwupdate::lastError();          // last install failed before the restart

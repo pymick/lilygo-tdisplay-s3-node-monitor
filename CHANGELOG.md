@@ -3,6 +3,20 @@
 All notable changes to the firmware. Versions follow `FW_VERSION` in
 `settings.h`; each release on GitHub is tagged `v<version>`.
 
+## 1.9.0 - unreleased
+
+- The runner night animation is gone. The night screen now picks from cube
+  grid, square tunnel and infinite zoom. A display set to the runner shows a
+  different one each night instead.
+- Tidier repository: the firmware lives in `firmware/`, build scripts in
+  `scripts/`. The README is for using the display;
+  [docs/BUILDING.md](docs/BUILDING.md) is for building it.
+- Builds use PlatformIO only. The Arduino IDE instructions are gone.
+- **Pick your own accent colour** on the settings page (*Colours*): the
+  green of prompts, healthy bars and machines that are up. *Default* brings
+  back the standard green. When building yourself, `COLOR_OK` in
+  `user_config.h` is now `ACCENT_COLOR 0xRRGGBB`.
+
 ## 1.8.1 - 2026-12-13
 
 - After an update the settings page waits until the new version counts as

@@ -1,0 +1,173 @@
+# Building and changing the firmware
+
+For using the display, the [README](../README.md) is all you need. This page
+is for changing the code, building it yourself and making releases.
+
+## Repository layout
+
+```
+firmware/                 the firmware (PlatformIO src_dir)
+  main.cpp                setup() / loop()
+  settings.h              defaults for everything, board pins, FW_VERSION
+  user_config.example.h   optional build-time defaults: copy to user_config.h (gitignored)
+  cfg.cpp/.h              settings in use: saved on the device (NVS), else the defaults
+  console.cpp/.h          serial console to change settings (type "help")
+  portal.cpp/.h           setup hotspot with QR code (WiFiManager)
+  webcfg.cpp/.h           settings page in your network, opened from the menu
+  webcfg_page.h           the settings page itself (HTML, CSS, JS)
+  improv.cpp/.h           Wi-Fi setup over USB from the installer page (Improv Serial)
+  fwupdate.cpp/.h         firmware updates from GitHub, started from the settings page
+  update_roots.h          certificates the update download trusts (scripts/make_roots.py)
+  qr.cpp/.h               QR codes for the screens
+  tz_list.h               time zones offered on the setup and settings pages
+  net.cpp/.h              Wi-Fi, reconnect watchdog, NTP, OTA
+  prometheus.cpp/.h       PromQL queries, node discovery, TCP fallback (background task)
+  model.cpp/.h            per-node data shared by network task and UI
+  ui.cpp/.h               screens (sprite in PSRAM, pushed in one go)
+  night_savers.h          the night animations
+  buttons.cpp/.h          debounced short / long press
+scripts/
+  merge_bin.py            build step: factory.bin, installer files, update.json
+  make_roots.py           writes firmware/update_roots.h
+deploy/                   server side: Docker Compose, Kubernetes (Helm / Flux)
+web/index.html            browser installer page (GitHub Pages, ESP Web Tools)
+platformio.ini            board settings, pinned core and libraries, OTA env
+```
+
+## Building with PlatformIO
+
+[`platformio.ini`](../platformio.ini) pins the esp32 core (2.0.14, LilyGO's
+tested version; TFT_eSPI does not work on 3.x), TFT_eSPI, ArduinoJson and
+WiFiManager, and holds all board settings. Nothing to set up by hand. It
+works on Windows, macOS and Linux.
+
+1. Install [PlatformIO](https://platformio.org/install): either the VS Code
+   extension, or the command line tool (`pip install platformio`).
+2. Optional: copy `firmware/user_config.example.h` to `firmware/user_config.h`
+   and enter your settings, so they are built in (see below). Without it you
+   set up the display from the phone after flashing, like a release.
+3. Connect the board by USB-C and run:
+
+```
+pio run -t upload        # build and flash; the first build downloads the toolchain
+pio device monitor       # serial log and settings console
+```
+
+If the upload does not start: hold **BOOT**, press and release **RST**,
+release **BOOT**, then upload again. Press **RST** when it has finished.
+
+Each build also writes, in `.pio/build/t-display-s3/`:
+
+- `factory.bin`: bootloader, partition table and app in one image, to flash
+  at offset `0x0` with any ESP32 tool (it blanks the settings).
+- `flasher/`: the browser installer's files (`manifest.json`, the parts,
+  `update.json`).
+
+With the VS Code extension, `pio` only works in terminals opened after the
+extension has finished starting (when its icons appear in the status bar).
+If PowerShell says *"pio is not recognized"*, close the terminal and open a
+new one, or use the status bar buttons (→ upload, plug = serial monitor).
+Wait for the first project setup to finish before the first build: two
+builds at once in the same project fail with odd errors.
+
+On Windows, keep the project in a short path (for example `C:\src\...`). The
+compiler fails with `CreateProcess: No such file or directory` when paths get
+longer than 260 characters.
+
+## Build-time defaults (`user_config.h`)
+
+`firmware/user_config.h` sets the defaults the firmware starts from: Wi-Fi,
+Prometheus, node names, and things that are build-time only (the other
+colours, timings, the glass effects). `firmware/user_config.example.h` lists them all
+with comments; anything you leave out falls back to `firmware/settings.h`.
+The file is gitignored, so your Wi-Fi password never ends up in git.
+
+A value saved on the device (settings page, setup hotspot, serial console)
+wins over the build default; `unset <key>` in the serial console goes back
+to it. Updating from the settings page replaces your build with the
+official release: saved settings stay, your build defaults don't.
+
+## Updates over Wi-Fi from your own build (OTA)
+
+With the OTA password set (setting `ota_pass`, or `OTA_PASSWORD` in
+`user_config.h`), and the display on the same network:
+
+```
+# PowerShell
+$env:OTA_PASSWORD = "your-ota-password"; pio run -e ota -t upload
+# macOS / Linux
+OTA_PASSWORD=your-ota-password pio run -e ota -t upload
+```
+
+This uses `homelab-display.local`. If mDNS doesn't work on your network, add
+`--upload-port 192.168.x.y`. The display shows a progress bar and restarts.
+A new build has to prove itself like an update from GitHub: it counts as
+good after 30 s on Wi-Fi, or the display goes back to the previous one.
+
+## Hardware notes
+
+Pins, checked against LilyGO's `pin_config.h` and the pin map in their repo:
+
+| Function             | GPIO |
+|----------------------|------|
+| LCD power enable     | 15 (must be HIGH, the firmware does this) |
+| Backlight            | 38 (PWM, setting `backlight`) |
+| BOOT button          | 0  |
+| User button          | 14 |
+| LCD 8-bit bus        | D0-D7 = 39, 40, 41, 42, 45, 46, 47, 48; WR 8, RD 9, DC 7, CS 6, RST 5 |
+
+Mounted landscape with USB-C on the right is `setRotation(1)` in TFT_eSPI,
+180° from LilyGO's factory orientation (`setRotation(3)`, USB-C on the
+left). Seen this way, GPIO14 is the upper button and GPIO0 (BOOT) the lower
+one. The partition table (`app3M_fat9M_16MB.csv`) has two 3 MB app slots,
+which updates over Wi-Fi need.
+
+USB CDC is on at boot (`Serial` is the native USB port). Serial output never
+blocks, even when no computer reads it, so the display also runs from a
+server's USB port.
+
+## Making a release
+
+1. Set `FW_VERSION` in `firmware/settings.h`, and add a section
+   `## <version> - <date>` to [`CHANGELOG.md`](../CHANGELOG.md). Commit and push.
+2. Tag the commit and push the tag:
+   ```
+   git tag v1.9.0
+   git push origin v1.9.0
+   ```
+
+The [Release workflow](../.github/workflows/release.yml) checks that the tag
+matches `FW_VERSION`, builds the firmware, creates the GitHub Release with
+the notes from the changelog, and puts the firmware on the installer page.
+A tag with a dash (`v1.9.0-beta.1`) becomes a pre-release and leaves the
+installer page alone.
+
+The installer page also gets `update.json` (version, size, MD5 of
+`firmware.bin`): once the Pages deploy is through, displays offer the new
+release under *Check for updates*. Release builds look for it on their own
+repository's page, so a fork's releases update the fork's displays.
+
+Every release has two files for other tools:
+
+| File | Use |
+|---|---|
+| `homelab-display-<version>-factory.bin` | Fresh install with any ESP32 flashing tool, at offset `0x0`, e.g. `esptool.py --chip esp32s3 write_flash 0x0 homelab-display-1.9.0-factory.bin`. Blanks the settings. |
+| `homelab-display-<version>-firmware.bin` | The app alone, for updates over Wi-Fi. Keeps the settings. |
+
+**Trying the installer page before a release:** build, copy
+`web/index.html` into `.pio/build/t-display-s3/flasher/`, and serve that
+folder: `python -m http.server 8000 -d .pio/build/t-display-s3/flasher`,
+then open `http://localhost:8000` in Chrome or Edge.
+
+## Update certificates
+
+The update download only trusts the root certificates in
+`firmware/update_roots.h` (Let's Encrypt, DigiCert, Sectigo: what GitHub
+Pages has used). If GitHub Pages moves to another certificate authority,
+*Check for updates* fails with a connection error. Add its root to the list
+in [`scripts/make_roots.py`](../scripts/make_roots.py) and run it (needs
+Python's `certifi`):
+
+```
+python scripts/make_roots.py
+```

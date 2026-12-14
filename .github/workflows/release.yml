@@ -3,7 +3,7 @@
 #   git tag v1.5.0
 #   git push origin v1.5.0
 #
-# 1. checks that the tag matches FW_VERSION in settings.h,
+# 1. checks that the tag matches FW_VERSION in firmware/settings.h,
 # 2. builds the generic firmware (user_config.h is never in the repository),
 # 3. creates the GitHub Release: factory.bin and firmware.bin, with the notes
 #    from the matching "## <version>" section of CHANGELOG.md,
@@ -49,9 +49,9 @@ jobs:
       - name: Check the version
         id: version
         run: |
-          fw=$(grep -oP '#define FW_VERSION "\K[^"]+' settings.h)
+          fw=$(grep -oP '#define FW_VERSION "\K[^"]+' firmware/settings.h)
           if [ "v$fw" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match FW_VERSION \"$fw\" in settings.h"
+            echo "::error::Tag $GITHUB_REF_NAME does not match FW_VERSION \"$fw\" in firmware/settings.h"
             exit 1
           fi
           echo "fw=$fw" >> "$GITHUB_OUTPUT"

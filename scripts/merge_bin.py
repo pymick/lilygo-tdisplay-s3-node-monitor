@@ -23,7 +23,7 @@ Import("env")  # noqa: F821  (provided by PlatformIO)
 
 
 def fw_version(env):
-    with open(os.path.join(env.subst("$PROJECT_DIR"), "settings.h"), encoding="utf-8") as f:
+    with open(os.path.join(env.subst("$PROJECT_SRC_DIR"), "settings.h"), encoding="utf-8") as f:
         m = re.search(r'#define\s+FW_VERSION\s+"([^"]+)"', f.read())
     return m.group(1) if m else "dev"
 
