@@ -1,5 +1,7 @@
 # Homelab status display
 
+![The display on a desk, showing three machines: one down, two with their CPU, RAM, disk and temperature](imgs/hero.jpg)
+
 Firmware for a LilyGO **T-Display-S3** (non-touch) that shows the health and
 load of every homelab machine on the 1.9" LCD. It reads node_exporter metrics
 from Prometheus over Wi-Fi. If Prometheus is down, it checks each machine
@@ -18,6 +20,8 @@ from your phone. No build tools needed.
 Want to change the code? See [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Install from your browser
+
+![Three steps: connect and install on the installer page, enter your Wi-Fi, and the display shows your machines](imgs/install.jpg)
 
 1. Set up Prometheus and node_exporter first (see [Server side](#server-side)).
 2. Open the **[installer page](https://pymick.github.io/lilygo-tdisplay-s3-prometheus-monitor/)**
@@ -88,6 +92,8 @@ point at the two buttons and the USB-C port. If the screen is upside down,
 change *Orientation* on the settings page. The buttons follow, so the upper
 button is always "previous".
 
+![The four screens: overview, detail with the CPU history, alert with two machines down, and the night animation](imgs/screens.jpg)
+
 | Screen | Content |
 |---|---|
 | Overview (default) | Made to be read from about 1 m away. Header: "x/y up", clock. One machine: large name and state, then CPU / RAM / disk / temperature as big numbers with thick bars. Two or three machines: one card each, with the name and the four values in a row. More than three: pages flip every 5 s. The bottom line only appears for Wi-Fi or Prometheus trouble, or when there are pages. |
@@ -108,6 +114,8 @@ Temperature uses 70 / 85 °C instead. All thresholds are on the settings
 page. Values refresh every 10 s, the CPU history every 60 s.
 
 ## Changing settings from your phone
+
+![The display shows a QR code; scanned with a phone, it opens the settings page](imgs/settings.jpg)
 
 Hold the **upper button** for 5 seconds (the display counts down). A menu
 opens with two items:

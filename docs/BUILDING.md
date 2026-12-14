@@ -31,6 +31,7 @@ scripts/
   make_roots.py           writes firmware/update_roots.h
 deploy/                   server side: Docker Compose, Kubernetes (Helm / Flux)
 web/index.html            browser installer page (GitHub Pages, ESP Web Tools)
+imgs/                     pictures for the README
 platformio.ini            board settings, pinned core and libraries, OTA env
 ```
 
