@@ -100,7 +100,20 @@ button is always "previous".
 | Detail | Large CPU %, 30 min CPU history, RAM / disk / temperature bars, load 1/5/15, uptime, network rx/tx. Returns to the overview after 30 s without a press. |
 | Alert | Takes over when a machine goes down. Shows each down machine and since when. Any button dismisses it. It comes back if another machine goes down, or if one that recovered goes down again. |
 | Menu | Hold the upper button 5 s: Settings or Hotspot, see below. |
-| Night | From 23:00 to 06:00: a calm animation (cube grid, square tunnel or infinite zoom, or a different one each night) with the clock and an up/down dot in the corner. Any button shows the stats; after 15 minutes without a press the animation returns. Alerts still take over. Needs a valid clock. |
+| Night | From 23:00 to 06:00: a calm [animation](#night-animations) with the clock and an up/down dot in the corner. Any button shows the stats; after 15 minutes without a press the animation returns. Alerts still take over. Needs a valid clock. |
+
+### Night animations
+
+Pick one under *Night → Animation* on the settings page, or *a different
+one each night* (the default).
+
+<table>
+  <tr>
+    <td align="center"><img src="imgs/night-cube.gif" alt="Cube grid: flying through a grid of wireframe cubes"><br><b>cube grid</b></td>
+    <td align="center"><img src="imgs/night-tunnel.gif" alt="Tunnel: a twisting tunnel of squares"><br><b>tunnel</b></td>
+    <td align="center"><img src="imgs/night-zoom.gif" alt="Zoom: an endless zoom into a spiral of dots"><br><b>zoom</b></td>
+  </tr>
+</table>
 
 Colour means status only:
 
