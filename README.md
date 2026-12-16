@@ -52,11 +52,12 @@ address stays the same.
 ## First setup from your phone
 
 When no Wi-Fi is set up, the display opens its own Wi-Fi network
-(`HomelabDisplay-XXXX`) and shows a QR code.
+(`HomelabDisplay-XXXX`) and shows a QR code. The network has a password,
+new each time it opens, shown on the display and included in the QR code.
 
 1. Scan the QR code with your phone's camera and join the network it offers.
    If nothing happens, join `HomelabDisplay-XXXX` in your phone's Wi-Fi
-   settings instead (it has no password).
+   settings instead, with the password shown on the display.
 2. The setup page opens by itself. Once your phone is connected, the display
    shows a second QR code: if the page didn't open, scan that one, or open
    `http://192.168.4.1` in the browser.
@@ -70,8 +71,8 @@ When no Wi-Fi is set up, the display opens its own Wi-Fi network
 
 **New Wi-Fi, or moved house?** Hold the upper button for 5 seconds and pick
 **Hotspot** in the menu (see below). The setup hotspot opens again with your
-current values filled in; it closes by itself after 10 minutes if you don't
-use it.
+current values filled in and a new password; it closes by itself after 10
+minutes if you don't use it, and after 30 minutes in any case.
 
 Only Wi-Fi, Prometheus and the time zone are on the setup page. Everything
 else is on the settings page.
@@ -155,6 +156,11 @@ open across the restart; after 15 minutes it closes and the next change
 needs a new code. A USB cable counts as being at the display too: *Visit
 device* on the installer page opens the page the same way.
 
+After 20 requests with a wrong key the page closes; open it again from the
+menu. It only answers to the address shown on the display, not to a name
+your router gives it. The page uses plain HTTP inside your network: while
+it is open, someone who can read your Wi-Fi traffic could see the key.
+
 Machines appear on the page by themselves once Prometheus scrapes them. Give
 one a name to pin it: named machines come first, in the order you set with
 the arrows; the rest follow, named after their hostname. **+ add a machine by
@@ -180,7 +186,8 @@ page reloads with the new version.
   the settings page says so.
 - The display needs internet access for this (only the check and the
   download). Without it, update from a computer with the
-  [installer page](#install-from-your-browser), *Erase device* unticked.
+  [installer page](#install-from-your-browser): it offers **Update**, which
+  keeps the settings.
 
 What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
@@ -203,6 +210,10 @@ fixed position, pin it on the settings page.
 
 **Moving Prometheus.** Change its address on the settings page and save.
 Nothing else depends on where Prometheus runs.
+
+The display reads Prometheus without a login, so Prometheus has to answer
+anyone on your LAN. [Keeping Prometheus private](deploy/README.md#keeping-prometheus-private)
+shows how to narrow that down.
 
 ## When something fails
 
@@ -251,12 +262,26 @@ set prom_host 192.168.1.20
 set static_ip 192.168.1.50             with gateway and subnet
 set tz CET-1CEST,M3.5.0,M10.5.0/3
 unset prom_job                         back to the default
-reset                                  remove all saved settings
+reset                                  remove the saved settings (to wipe everything, see below)
 reboot                                 apply
 wifi-setup                             open the setup hotspot (QR code)
 ```
 
 Settings are stored on the device and survive restarts and firmware updates.
+
+**Whatever the USB cable plugs into is an admin of the display.** It can
+change every setting, open the settings page (*Visit device*) and flash any
+firmware. That is the point when it is your laptop. If the display takes
+its power from a server's USB port, every program on that server that can
+open the serial port (`/dev/ttyACM0`) can do the same. If you don't want
+that, power it from a USB charger or through a charge-only cable.
+
+**Giving the display away.** `reset` removes the saved settings, but
+leftovers, such as the Wi-Fi password, can stay readable in the flash. To
+wipe it completely, connect it on the
+[installer page](#install-from-your-browser) and pick **Erase User Data**.
+That option shows up once the display runs the latest version; if the page
+offers **Update** instead, update first, then connect again.
 
 ## License
 

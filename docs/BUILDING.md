@@ -90,8 +90,20 @@ official release: saved settings stay, your build defaults don't.
 
 ## Updates over Wi-Fi from your own build (OTA)
 
-With the OTA password set (setting `ota_pass`, or `OTA_PASSWORD` in
-`user_config.h`), and the display on the same network:
+The official release has no network upload: nothing listens on the network
+unless you open the settings page or the setup hotspot. For your own builds,
+turn ArduinoOTA on in `user_config.h`:
+
+```c
+#define ENABLE_ARDUINO_OTA 1
+#define OTA_PASSWORD       "at-least-16-random-characters"
+```
+
+The password needs at least 16 characters (the build stops otherwise). You
+can also leave `OTA_PASSWORD` empty and set `ota_pass` over the serial
+console. Without a password, ArduinoOTA stays off. Flash this build once over
+USB. From then on the boot screen shows `ota  <hostname>.local`, and with the
+display on the same network:
 
 ```
 # PowerShell
@@ -104,6 +116,15 @@ This uses `homelab-display.local`. If mDNS doesn't work on your network, add
 `--upload-port 192.168.x.y`. The display shows a progress bar and restarts.
 A new build has to prove itself like an update from GitHub: it counts as
 good after 30 s on Wi-Fi, or the display goes back to the previous one.
+
+Installing the official release from the settings page turns ArduinoOTA off
+again (the release doesn't contain it). To get back, flash your build over
+USB.
+
+Why so strict: ArduinoOTA's password check is weak (an MD5 challenge that
+can be cracked offline from one recorded upload), and the firmware itself
+travels unauthenticated. Treat it as a tool for your desk, not for a display
+other people's devices can reach.
 
 ## Hardware notes
 

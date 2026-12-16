@@ -1,4 +1,4 @@
-// Wi-Fi connection management, NTP and ArduinoOTA.
+// Wi-Fi connection management, NTP and ArduinoOTA (own builds only, ENABLE_ARDUINO_OTA).
 #pragma once
 #include <Arduino.h>
 

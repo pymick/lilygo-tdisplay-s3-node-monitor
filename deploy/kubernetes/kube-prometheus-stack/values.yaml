@@ -18,6 +18,7 @@ prometheus:
   #    A fixed IP is best, because the display has it compiled in.
   service:
     type: LoadBalancer
+    # externalTrafficPolicy: Local   # keeps the client IP, needed by networkpolicy.yaml
     # annotations:
     #   metallb.io/loadBalancerIPs: "192.168.1.51"   # MetalLB
     #   lbipam.cilium.io/ips: "192.168.1.51"         # Cilium
@@ -27,7 +28,12 @@ prometheus:
   #   type: NodePort
   #   nodePort: 30090
 
+  # Either way, Prometheus is open to anyone on the LAN (the display has no
+  # login). To allow only the display, see networkpolicy.yaml.
+
   prometheusSpec:
+    # Keep the admin API off (the chart's default): it can delete data.
+    # enableAdminAPI: false
     # rate_window must be at least 4x this ("2m" for 30s).
     scrapeInterval: 30s
     evaluationInterval: 30s

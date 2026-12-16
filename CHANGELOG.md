@@ -3,6 +3,45 @@
 All notable changes to the firmware. Versions follow `FW_VERSION` in
 `settings.h`; each release on GitHub is tagged `v<version>`.
 
+## 1.10.0 - 2026-12-16
+
+- **Security:** the display no longer accepts firmware over the network
+  without a password. The official firmware has no network upload at all
+  (ArduinoOTA): updates come only from the settings page, from the project's
+  own releases. Your own builds can turn it back on with
+  `ENABLE_ARDUINO_OTA 1` and a password of at least 16 characters, see
+  [docs/BUILDING.md](docs/BUILDING.md). The boot screen shows the display's
+  network name instead of `<name>.local`.
+- The settings page no longer shows or accepts the OTA password (`ota_pass`).
+  It is set over the USB cable only (serial console).
+- **Security:** the setup hotspot no longer accepts a firmware upload. Only
+  the Wi-Fi setup itself answers there; the setup library's other pages
+  (firmware upload, erase, restart, info) are switched off.
+- **Security:** the setup hotspot has a password now, new each time it
+  opens. The QR code includes it, so scanning works as before; to join by
+  hand, type the password shown on the display. Before, the hotspot was an
+  open network: someone nearby could read the Wi-Fi password you typed in.
+- The hotspot from the menu closes after 30 minutes even while a phone is
+  connected, and its countdown keeps moving instead of stopping at 9:59.
+- The settings page closes after 20 requests with a wrong key; open it again
+  from the menu. It only answers to the address shown on the display, and
+  links on it (release notes) no longer carry the page's key along.
+- The installer page brings its own copy of the flashing tool (ESP Web
+  Tools) instead of loading it from a CDN, and releases are built with
+  pinned build tools.
+- Server examples: the Docker Compose setup no longer turns on Prometheus'
+  lifecycle API (anyone on the LAN could stop Prometheus with it). New and
+  optional: a read-only proxy for Docker Compose and a NetworkPolicy for
+  Kubernetes, see
+  [Keeping Prometheus private](deploy/README.md#keeping-prometheus-private).
+  If you use the Compose example, pull the change and run
+  `docker compose up -d`.
+- A display on 1.9.0 or older does not find this update by itself: install
+  it once from the
+  [installer page](https://pymick.github.io/lilygo-tdisplay-s3-prometheus-monitor/)
+  (it offers **Update**, which keeps the settings). From 1.9.1 on, use
+  **Check for updates** on the settings page as usual.
+
 ## 1.9.1 - 2026-12-14
 
 - The project is now called **lilygo-tdisplay-s3-prometheus-monitor**. The

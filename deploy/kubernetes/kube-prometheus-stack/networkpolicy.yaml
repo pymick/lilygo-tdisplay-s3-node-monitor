@@ -1,0 +1,38 @@
+# Optional and UNTESTED, like the rest of this folder: a starting point.
+#
+# Lets only the display (and the monitoring namespace: Grafana, the
+# operator) reach Prometheus. Without it, anyone on the LAN can use the
+# Prometheus API through the LoadBalancer or NodePort.
+#
+# Before applying:
+# - Your CNI must enforce NetworkPolicy (Cilium and Calico do, flannel
+#   alone does not).
+# - The source IP must survive the LoadBalancer or NodePort. Set
+#   prometheus.service.externalTrafficPolicy: Local in values.yaml (or use
+#   Cilium's LB); otherwise requests arrive from a node IP and the display
+#   is blocked.
+# - Put in the display's IP (give it a fixed one: static_ip or a DHCP
+#   reservation), plus the machines you open Prometheus' web UI from.
+# Then add "- networkpolicy.yaml" to kustomization.yaml (or kubectl apply -f).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-ingress
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 192.168.1.50/32   # the display
+        # - ipBlock:
+        #     cidr: 192.168.1.10/32 # your laptop, for the web UI
+      ports:
+        - port: 9090
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring

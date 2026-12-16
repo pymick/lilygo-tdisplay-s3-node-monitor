@@ -22,6 +22,9 @@ char s_key[8] = "";
 char s_addr[48] = "";            // "192.168.1.50/?k=K7PX2M"
 uint32_t s_addrIp = 0;           // the IP s_addr was made for
 QrCode s_qr;
+uint8_t s_badKeys = 0;           // requests with a wrong or no key since the page opened
+bool s_lockSoon = false;         // close after the current request (not from inside it)
+const uint8_t MAX_BAD_KEYS = 20; // then the page closes: a new key needs the display
 
 // Kept in RTC memory across the restart after Save, so the page reopens with
 // the same key and the phone simply carries on. Power loss clears it.
@@ -40,10 +43,13 @@ void arm() {
   memcpy(s_carry.key, s_key, sizeof(s_key));
 }
 
-// Settings the page shows. Wi-Fi and the static IP stay off it: a wrong
-// value there cuts the page off (the hotspot and the serial console do those).
+// Settings the page shows; the API refuses the others, for reading and saving.
+// Wi-Fi and the static IP stay off it: a wrong value there cuts the page off
+// (the hotspot and the serial console do those). ota_pass too: 15 minutes on
+// the page must not turn into lasting firmware uploads (USB console only).
 bool onPage(const char* key) {
-  static const char* const HIDDEN[] = {"wifi_ssid", "wifi_pass", "static_ip", "gateway", "subnet", "dns"};
+  static const char* const HIDDEN[] = {"wifi_ssid", "wifi_pass", "static_ip", "gateway", "subnet", "dns",
+                                       "ota_pass"};
   for (const char* h : HIDDEN)
     if (strcmp(key, h) == 0) return false;
   return cfg_store::indexOf(key) >= 0;
@@ -82,18 +88,45 @@ void makeAddress() {
 
 void noCache() { s_server->sendHeader("Cache-Control", "no-store"); }
 
+// The page answers only to the address in the QR code: the IP (and
+// <hostname>.local in builds with ArduinoOTA, which runs mDNS). Any other name
+// is a web site that points its own name at the display (DNS rebinding) to
+// reach it from your browser.
+bool rightHost() {
+  String host = s_server->hostHeader();
+  const int colon = host.indexOf(':');
+  if (colon >= 0) host.remove(colon);
+  if (host == WiFi.localIP().toString()) return true;
+#if ENABLE_ARDUINO_OTA
+  if (host.equalsIgnoreCase(String(cfg.hostname) + ".local")) return true;
+#endif
+  LOGF("[web] refused a request for \"%.40s\"\n", host.c_str());
+  noCache();
+  s_server->send(421, "text/plain", "Open the settings page with the address shown on the display.");
+  return false;
+}
+
 // Every API call carries the key from the QR code in the X-Key header. (A
 // custom header also means another web site can't send these requests from
 // your browser: the browser would have to ask first, and we never agree.)
+// After MAX_BAD_KEYS wrong keys the page closes, so guessing gets nowhere. A
+// tab left open from an earlier session costs one: the page stops at "closed".
 bool authorized() {
+  if (!rightHost()) return false;
   if (s_key[0] && s_server->header("X-Key") == s_key) return true;
   noCache();
   s_server->send(403, "application/json", "{\"error\":\"closed\"}");
+  if (s_key[0] && !s_lockSoon && ++s_badKeys >= MAX_BAD_KEYS) {
+    LOGF("[web] %u wrong keys, closing the settings page\n", (unsigned)MAX_BAD_KEYS);
+    s_lockSoon = true;
+  }
   return false;
 }
 
 void handlePage() {
+  if (!rightHost()) return;
   noCache();
+  s_server->sendHeader("Referrer-Policy", "no-referrer");   // links (release notes) don't get the key
   s_server->send_P(200, "text/html; charset=utf-8", WEBCFG_PAGE);
 }
 
@@ -305,6 +338,8 @@ void unlock() {
     newKey();
     s_addr[0] = '\0';
     s_addrIp = 0;
+    s_badKeys = 0;
+    s_lockSoon = false;
   }
   s_open = true;
   s_openedAt = millis();
@@ -316,6 +351,8 @@ void lock() {
   if (!s_open) return;
   stopServer();
   s_open = false;
+  s_lockSoon = false;
+  s_badKeys = 0;
   s_key[0] = '\0';
   s_addr[0] = '\0';
   s_addrIp = 0;
@@ -345,6 +382,7 @@ void loop() {
     if (!s_server) startServer();
   }
   if (s_server) s_server->handleClient();
+  if (s_lockSoon) lock();
 }
 
 void restartKeepingPage() {

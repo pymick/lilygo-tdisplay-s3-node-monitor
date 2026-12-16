@@ -14,14 +14,20 @@
 #    is built to look for it on this repository's own page (a fork updates
 #    from the fork).
 #
-# To redo a release, e.g. after a failed run: Actions > Release > Run workflow,
-# and pick the tag under "Use workflow from". Existing files are replaced.
+# A published release can't be changed (immutable releases are on). If the
+# run fails before "Create the GitHub Release", fix the cause and re-run the
+# workflow; if only the pages job failed, re-run just that job. Anything
+# else: release a patch version.
+#
+# Supply chain: actions are pinned by commit SHA (Dependabot proposes
+# updates), PlatformIO and its dependencies by hash
+# (.github/requirements-pio.txt), ESP Web Tools by version and SHA-256, and
+# the release build starts from an empty toolchain (no cache).
 name: Release
 
 on:
   push:
     tags: ["v*"]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -38,13 +44,9 @@ jobs:
     outputs:
       prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
-      - name: Only for version tags
-        if: github.ref_type != 'tag'
-        run: |
-          echo "::error::Run this workflow on a version tag (Use workflow from: v1.2.3), not on a branch."
-          exit 1
-
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Check the version
         id: version
@@ -77,19 +79,12 @@ jobs:
           EOF
           cat notes.md
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
 
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.platformio
-            ~/.cache/pip
-          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
-
       - name: Install PlatformIO
-        run: pip install platformio
+        run: pip install --require-hashes -r .github/requirements-pio.txt
 
       - name: Build
         env:
@@ -106,6 +101,14 @@ jobs:
           cp "$b/firmware.bin" "release/homelab-display-$FW-firmware.bin"
           cp web/index.html site/
           cp "$b"/flasher/* site/
+          # ESP Web Tools, served from this page instead of a CDN. To update:
+          # change the version, then put the SHA-256 of the new .tgz here.
+          ewt=10.5.2
+          curl -fsSL -o ewt.tgz "https://registry.npmjs.org/esp-web-tools/-/esp-web-tools-$ewt.tgz"
+          echo "35681b4f1910a95f51a592ad9701f059ff60d2902ad94df9e1ad7ee59ab6b7ca  ewt.tgz" | sha256sum -c -
+          mkdir ewt && tar xzf ewt.tgz -C ewt
+          cp -r ewt/package/dist/web site/esp-web-tools
+          cp ewt/package/LICENSE site/esp-web-tools/
           # the settings page links "What is new" to the release
           jq --arg n "https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME" '. + {notes: $n}' \
             site/update.json > update.json && mv update.json site/update.json
@@ -118,17 +121,12 @@ jobs:
           FW: ${{ steps.version.outputs.fw }}
           PRE: ${{ steps.version.outputs.prerelease }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" release/* --clobber
-            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
-          else
-            flags=()
-            [ "$PRE" = "true" ] && flags+=(--prerelease)
-            gh release create "$GITHUB_REF_NAME" release/* --verify-tag \
-              --title "Homelab Display $FW" --notes-file notes.md "${flags[@]}"
-          fi
+          flags=()
+          [ "$PRE" = "true" ] && flags+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag \
+            --title "Homelab Display $FW" --notes-file notes.md "${flags[@]}"
 
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
         with:
           path: site
 
@@ -145,4 +143,4 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5

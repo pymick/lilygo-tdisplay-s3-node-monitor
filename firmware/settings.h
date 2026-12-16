@@ -5,7 +5,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "1.9.1"
+#define FW_VERSION "1.10.0"
 
 // Board pins, checked against LilyGO's T-Display-S3 pin_config.h
 // (examples/*/pin_config.h) and the pin map in their README.
@@ -50,8 +50,20 @@ struct NodeAlias {
 #ifndef WIFI_REBOOT_AFTER_MS
   #define WIFI_REBOOT_AFTER_MS (30UL * 60UL * 1000UL)
 #endif
+// ArduinoOTA (pio run -e ota): uploads over the network, for your own builds
+// only. The official release leaves it out. Even when built in, it never starts
+// without a password of at least OTA_PASS_MIN characters: without one, anyone
+// on the network could replace the firmware.
+#ifndef ENABLE_ARDUINO_OTA
+  #define ENABLE_ARDUINO_OTA 0
+#endif
 #ifndef OTA_PASSWORD
   #define OTA_PASSWORD ""
+#endif
+#define OTA_PASS_MIN 16
+#if ENABLE_ARDUINO_OTA
+static_assert(sizeof(OTA_PASSWORD) == 1 || sizeof(OTA_PASSWORD) > OTA_PASS_MIN,
+              "OTA_PASSWORD needs at least 16 characters (or leave it empty and set ota_pass over USB)");
 #endif
 #ifndef TIME_ZONE
   #define TIME_ZONE "UTC0"

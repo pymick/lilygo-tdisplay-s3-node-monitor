@@ -18,23 +18,26 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
 
       # Toolchain, framework and libraries (~1 GB): only re-downloaded when
-      # platformio.ini changes.
-      - uses: actions/cache@v4
+      # platformio.ini or the PlatformIO version changes. release.yml does not
+      # use this cache: releases build from an empty toolchain.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.platformio
             ~/.cache/pip
-          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini', '.github/requirements-pio.txt') }}
 
       - name: Install PlatformIO
-        run: pip install platformio
+        run: pip install --require-hashes -r .github/requirements-pio.txt
 
       # The generic firmware comes first and is copied aside: the second
       # build reuses the build folder and would overwrite it.
@@ -53,7 +56,7 @@ jobs:
         id: version
         run: echo "fw=$(grep -oP '#define FW_VERSION "\K[^"]+' firmware/settings.h)" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: homelab-display-${{ steps.version.outputs.fw }}-${{ github.sha }}
           path: dist/

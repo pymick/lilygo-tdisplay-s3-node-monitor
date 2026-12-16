@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Homelab Display: install the firmware</title>
 <meta name="description" content="Install the Homelab Display firmware on a LilyGO T-Display-S3 from your browser.">
-<!-- ESP Web Tools: flashes the board over USB from the browser (Web Serial) -->
-<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<!-- ESP Web Tools: flashes the board over USB from the browser (Web Serial).
+     Served from this page, a pinned copy that release.yml puts next to it:
+     no code from a CDN decides what gets written to the display. -->
+<script type="module" src="esp-web-tools/install-button.js"></script>
 <style>
   :root {
     --bg: #0b0d10; --panel: #14181d; --line: #262c34; --text: #e6e9ed;
