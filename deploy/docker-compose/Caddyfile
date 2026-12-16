@@ -1,0 +1,16 @@
+# Read-only front for Prometheus, used by docker-compose.proxy.yml.
+# The display only sends GET requests to these two API paths. Everything else
+# gets 403: the web UI, writes, and the admin and lifecycle endpoints.
+# Anyone on the LAN can still read metrics through it, as the display does.
+:9091 {
+	@display {
+		method GET
+		path /api/v1/query /api/v1/query_range
+	}
+	handle @display {
+		reverse_proxy prometheus:9090
+	}
+	handle {
+		respond 403
+	}
+}

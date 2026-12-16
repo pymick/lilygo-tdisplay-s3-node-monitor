@@ -7,7 +7,7 @@ The display needs nothing special on the server. Any Prometheus works if:
    the display setting `prom_job`.
 3. **The display can reach Prometheus' HTTP API** from your LAN
    (`http://prom_host:prom_port/api/v1/query`). No login or HTTPS is
-   supported yet.
+   supported yet, so see [Keeping Prometheus private](#keeping-prometheus-private).
 4. **The scrape interval is at most a quarter of `rate_window`.**
    For example, use `"2m"` for a 30 s interval or `"1m"` for 15 s.
 
@@ -100,3 +100,36 @@ http://prom_host:prom_port/api/v1/query?query=node_load1{job="prom_job"}
 
 If the display shows "no nodes found - check prom_job", the first query
 returns nothing.
+
+## Keeping Prometheus private
+
+The display reads Prometheus without a login, so Prometheus has to answer
+anyone on your LAN. Anyone there can then read all your metrics. With the
+admin or lifecycle endpoints turned on, they can also delete data or stop
+Prometheus, and a web page you visit can send such a request through your
+browser. Some ways to narrow that down:
+
+- **Everywhere:** leave `--web.enable-lifecycle` and the admin API
+  (`--web.enable-admin-api`) off. Reload the configuration with a `SIGHUP`
+  instead. The examples here do that.
+- **Docker Compose:** put a read-only proxy in front of Prometheus. It only
+  passes on what the display asks for (`GET` on `/api/v1/query` and
+  `/api/v1/query_range`), and Prometheus itself listens only on the machine:
+
+  ```sh
+  docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d
+  ```
+
+  Then set `prom_port` to `9091` on the display. The web UI and `/targets`
+  are on `http://localhost:9090` on that machine only. See
+  [`docker-compose.proxy.yml`](docker-compose/docker-compose.proxy.yml) and
+  the [`Caddyfile`](docker-compose/Caddyfile).
+- **Kubernetes:** a NetworkPolicy that lets only the display's IP in:
+  [`networkpolicy.yaml`](kubernetes/kube-prometheus-stack/networkpolicy.yaml)
+  (untested, read its notes first).
+- **Prometheus you already run:** a firewall rule on the Prometheus host
+  that lets the display's IP (and your own machines) reach the port does
+  the same job. Give the display a fixed IP for that (`static_ip`, or a
+  DHCP reservation on your router).
+
+Any of these still sends metrics unencrypted over your LAN.

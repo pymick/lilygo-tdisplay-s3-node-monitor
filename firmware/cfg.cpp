@@ -28,12 +28,12 @@ struct Def {
 const Def DEFS[] = {
   TEXT  ("wifi_ssid",    wifiSsid,     "network",    "Wi-Fi name (2.4 GHz)"),
   SECRET("wifi_pass",    wifiPass,     "network",    "Wi-Fi password"),
-  TEXT  ("hostname",     hostname,     "network",    "network name, OTA at <hostname>.local"),
+  TEXT  ("hostname",     hostname,     "network",    "network name, as your router shows it"),
   IP    ("static_ip",    staticIp,     "network",    "fixed IP, empty = DHCP"),
   IP    ("gateway",      gateway,      "network",    "with static_ip"),
   IP    ("subnet",       subnet,       "network",    "with static_ip, e.g. 255.255.255.0"),
   IP    ("dns",          dns,          "network",    "with static_ip, empty = gateway"),
-  SECRET("ota_pass",     otaPass,      "network",    "password for updates over Wi-Fi"),
+  SECRET("ota_pass",     otaPass,      "network",    "own builds: password for pio run -e ota"),
 
   TEXT  ("tz",           tz,           "time",       "POSIX TZ string, e.g. CET-1CEST,M3.5.0,M10.5.0/3"),
   TEXT  ("ntp1",         ntp1,         "time",       "NTP server"),
@@ -230,6 +230,10 @@ bool apply(const Def& d, const char* text, Config& c, String& err) {
       }
       if (v.length() >= d.size) {
         err = "too long (max " + String((int)d.size - 1) + " characters)";
+        return false;
+      }
+      if (strcmp(d.f.key, "ota_pass") == 0 && v.length() && v.length() < OTA_PASS_MIN) {
+        err = "too short (at least " + String(OTA_PASS_MIN) + " characters)";
         return false;
       }
       copyText(reinterpret_cast<char*>(p), d.size, v.c_str());

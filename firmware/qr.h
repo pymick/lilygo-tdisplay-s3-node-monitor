@@ -8,6 +8,8 @@ struct QrCode {
   uint8_t m[MAX * MAX];
   int n = 0;                   // width in modules, 0 = none
 
-  bool make(const char* text); // false if it did not fit (n = 0)
+  // false if it did not fit (n = 0). lowEcc: less error correction, so more
+  // text fits the same size (fine on a screen, where nothing smudges the code)
+  bool make(const char* text, bool lowEcc = false);
   bool module(int x, int y) const { return x >= 0 && y >= 0 && x < n && y < n && m[y * n + x]; }
 };

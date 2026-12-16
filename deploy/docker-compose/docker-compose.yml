@@ -8,6 +8,10 @@
 #
 # Image versions are pinned on purpose. To upgrade, change the tag and run
 # `docker compose pull && docker compose up -d`.
+#
+# Prometheus answers anyone on your LAN on port 9090 (the display has no
+# login). To let the display, and everyone else on the LAN, only read through
+# a proxy, add docker-compose.proxy.yml (see ../README.md).
 
 services:
   prometheus:
@@ -18,7 +22,8 @@ services:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=15d   # the display needs only the last 30 min
-      - --web.enable-lifecycle              # allows reloading the config without a restart
+      # No --web.enable-lifecycle: it would let anyone who reaches port 9090
+      # stop Prometheus. Reload the config with: docker kill -s HUP prometheus
     ports:
       - "9090:9090"
     volumes:

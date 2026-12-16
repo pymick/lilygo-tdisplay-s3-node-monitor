@@ -1,0 +1,15 @@
+# Keeps the SHA-pinned actions in .github/workflows current: one grouped pull
+# request a month, and only for versions that have been out for a week.
+# PlatformIO (.github/requirements-pio.txt) and ESP Web Tools (release.yml)
+# are bumped by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

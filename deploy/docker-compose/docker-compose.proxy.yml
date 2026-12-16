@@ -1,0 +1,25 @@
+# Optional: the display reads Prometheus through a read-only proxy (Caddy),
+# and Prometheus itself is no longer reachable from the LAN.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d
+#
+# Needs Docker Compose 2.24.4 or newer (for !override).
+# Display settings: prom_port 9091 (prom_host stays this machine's IP).
+# Prometheus' web UI is then only on this machine: http://localhost:9090
+# (from elsewhere: ssh -L 9090:localhost:9090 <this machine>).
+
+services:
+  prometheus:
+    ports: !override
+      - "127.0.0.1:9090:9090"
+
+  prometheus-proxy:
+    image: caddy:2.11.9-alpine
+    container_name: prometheus-proxy
+    restart: unless-stopped
+    ports:
+      - "9091:9091"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - prometheus

@@ -1,7 +1,9 @@
 #include "net.h"
 #include <WiFi.h>
-#include <ArduinoOTA.h>
 #include "settings.h"
+#if ENABLE_ARDUINO_OTA
+#include <ArduinoOTA.h>
+#endif
 #include "cfg.h"
 #include "prometheus.h"
 #include "ui.h"
@@ -12,7 +14,6 @@ namespace {
 
 bool s_wasConnected = false;
 bool s_everConnected = false;
-bool s_otaStarted = false;
 volatile bool s_otaActive = false;
 uint32_t s_lostAt = 0;        // millis() when the connection was lost (or boot)
 uint32_t s_lastAttempt = 0;
@@ -22,12 +23,23 @@ void startWifi() {
   WiFi.begin(cfg.wifiSsid, cfg.wifiPass);
 }
 
+#if ENABLE_ARDUINO_OTA
+bool s_otaStarted = false;
+
 // (Re)start the OTA listener. Restarted after every reconnect because mDNS
-// stops answering when the interface goes down.
+// stops answering when the interface goes down. Never without a password:
+// ArduinoOTA would otherwise accept firmware from anyone on the network.
 void startOta() {
-  if (s_otaStarted) ArduinoOTA.end();
+  if (s_otaStarted) {
+    ArduinoOTA.end();
+    s_otaStarted = false;
+  }
+  if (strlen(cfg.otaPass) < OTA_PASS_MIN) {
+    LOGF("[ota] ota_pass not set (at least %d characters), ArduinoOTA stays off\n", OTA_PASS_MIN);
+    return;
+  }
   ArduinoOTA.setHostname(cfg.hostname);
-  if (cfg.otaPass[0]) ArduinoOTA.setPassword(cfg.otaPass);
+  ArduinoOTA.setPassword(cfg.otaPass);
 
   ArduinoOTA
       .onStart([]() {
@@ -52,7 +64,11 @@ void startOta() {
       });
   ArduinoOTA.begin();
   s_otaStarted = true;
+  LOGF("[ota] listening as %s.local\n", cfg.hostname);
 }
+#else
+void startOta() {}             // not in this build: nothing listens (ENABLE_ARDUINO_OTA)
+#endif
 
 void onConnected() {
   LOGF("[wifi] connected: ip %s  rssi %d dBm  channel %d  bssid %s\n",
@@ -127,7 +143,9 @@ void loop() {
   }
 
   if (up) {
-    ArduinoOTA.handle();
+#if ENABLE_ARDUINO_OTA
+    if (s_otaStarted) ArduinoOTA.handle();
+#endif
     return;
   }
   if (!cfg.wifiSsid[0]) return;                    // not set up: nothing to retry

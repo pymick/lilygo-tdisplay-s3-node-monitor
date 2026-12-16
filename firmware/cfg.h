@@ -29,7 +29,7 @@ struct Config {
   char gateway[16];
   char subnet[16];
   char dns[16];                  // empty = gateway
-  char otaPass[65];              // empty = no password
+  char otaPass[65];              // ArduinoOTA password; under OTA_PASS_MIN = ArduinoOTA off
 
   // Time
   char tz[64];                   // POSIX TZ string

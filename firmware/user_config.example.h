@@ -38,9 +38,12 @@
 #define WIFI_REBOOT_AFTER_MS     (30UL * 60UL * 1000UL)
 
 // ------------------------------------------------------------------ OTA ------
-// Password for uploads over the network (pio run -e ota -t upload).
-// Empty string = no password (not recommended).
-#define OTA_PASSWORD       "change-me"
+// Uploads over the network from your own builds (pio run -e ota -t upload,
+// see docs/BUILDING.md). Off unless turned on here, and never without a
+// password of at least 16 characters: without one, anyone on your network
+// could replace the firmware. Flash once over USB after turning it on.
+// #define ENABLE_ARDUINO_OTA 1
+#define OTA_PASSWORD       ""
 
 // ----------------------------------------------------------------- Time ------
 // POSIX TZ string for the clock in the header. Examples:

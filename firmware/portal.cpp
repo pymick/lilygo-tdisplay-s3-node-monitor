@@ -15,10 +15,25 @@ namespace {
 //  - its Wi-Fi event handler, which records background scans. WiFiManager only
 //    installs it in autoConnect(), which we don't use.
 //  - the submitted form, to show the chosen network on the display.
+//  - its web server, to shut the routes the setup doesn't use. WiFiManager
+//    registers them all, whatever its menu shows: /u takes a firmware upload
+//    from anyone on the hotspot. The web server callback runs before
+//    WiFiManager adds its own routes, and the first matching route wins.
 class SetupManager : public WiFiManager {
  public:
   void listenToWifiEvents() { WiFi_autoReconnect(); }
   String formArg(const char* name) { return server ? server->arg(name) : String(); }
+  void blockRoutes() {
+    setWebServerCallback([this]() {
+      // In use: /, /wifi, /0wifi (Wi-Fi list), /wifisave, /exit
+      static const char* const BLOCKED[] = {"/u", "/update", "/erase", "/restart", "/info",
+                                            "/param", "/paramsave", "/close", "/status"};
+      for (const char* uri : BLOCKED)
+        server->on(uri, HTTP_ANY,
+                   [this]() { server->send(404, "text/plain", "not found"); },
+                   []() {});                  // upload data is dropped, never reaches Update
+    });
+  }
 };
 
 SetupManager* s_wm = nullptr;         // created on first use: it brings a web and DNS server
@@ -28,8 +43,27 @@ bool s_connected = false;             // WiFiManager joined the chosen network
 bool s_phoneOn = false;
 bool s_usbJoin = false;               // the Wi-Fi attempt comes over USB (Improv), not from the page
 uint32_t s_startedAt = 0, s_timeoutMs = 0, s_restartAt = 0, s_lastPoll = 0;
+uint32_t s_openedAt = 0;
 char s_ap[32];
+char s_apPass[13];                    // WPA2 password, new each time the hotspot opens
 char s_ssid[33];
+
+// Opened from the menu: closes when nobody has been on it for IDLE_MS, and
+// after MAX_OPEN_MS in any case, so a device that stays connected can't keep
+// it open. The first setup (nothing saved yet) stays open until it's done.
+const uint32_t IDLE_MS = 10UL * 60UL * 1000UL;
+const uint32_t MAX_OPEN_MS = 30UL * 60UL * 1000UL;
+
+// The hotspot is WPA2 with a random password: on an open network, the Wi-Fi
+// password typed into the setup page could be read by anyone in range, and
+// anyone could set the display up first. 12 characters that can't be mixed up
+// (no 0/o, 1/l/i): about 59 bits, out of reach for cracking a recorded login.
+// esp_random() is a true random number while the radio is on.
+void newApPass() {
+  static const char ABC[] = "abcdefghjkmnpqrstuvwxyz23456789";
+  for (size_t i = 0; i < sizeof(s_apPass) - 1; i++) s_apPass[i] = ABC[esp_random() % (sizeof(ABC) - 1)];
+  s_apPass[sizeof(s_apPass) - 1] = '\0';
+}
 
 // Two QR codes, as the camera apps of iOS and Android understand them:
 // "join this Wi-Fi network", then "open the setup page".
@@ -178,9 +212,10 @@ void start(bool withTimeout) {
   if (s_active) return;
   webcfg::lock();                        // the setup page takes over port 80
   snprintf(s_ap, sizeof(s_ap), "HomelabDisplay-%04X", (unsigned)((ESP.getEfuseMac() >> 32) & 0xFFFF));
-  char text[64];
-  snprintf(text, sizeof(text), "WIFI:T:nopass;S:%s;;", s_ap);
-  s_qrJoin.make(text);
+  newApPass();
+  char text[64];                         // 49 characters: fits version 3 with low ECC
+  snprintf(text, sizeof(text), "WIFI:T:WPA;S:%s;P:%s;;", s_ap, s_apPass);
+  s_qrJoin.make(text, true);
   s_qrPage.make("http://192.168.4.1");
 
   s_wm = new SetupManager();
@@ -191,7 +226,8 @@ void start(bool withTimeout) {
   s_wm->setCustomHeadElement(BUSY_HEAD);
   s_wm->setHostname(cfg.hostname);
   s_wm->setConnectTimeout(20);
-  s_wm->setShowInfoUpdate(false);        // no firmware upload from the setup hotspot
+  s_wm->setShowInfoUpdate(false);        // hides the button only: blockRoutes() shuts /u
+  s_wm->blockRoutes();
   s_wm->setAPClientCheck(true);          // the timeout waits while a phone is connected
   static const char* menu[] = {"wifi", "exit"};
   s_wm->setMenu(menu, 2);
@@ -204,14 +240,14 @@ void start(bool withTimeout) {
   s_wm->listenToWifiEvents();
   addParams();
 
-  s_timeoutMs = withTimeout ? 10UL * 60UL * 1000UL : 0;   // nobody used it: back to normal
+  s_timeoutMs = withTimeout ? IDLE_MS : 0;   // nobody used it: back to normal
   if (s_timeoutMs) s_wm->setConfigPortalTimeout(s_timeoutMs / 1000);
   WiFi.disconnect();                     // stop the normal connection attempts
-  s_wm->startConfigPortal(s_ap);
+  s_wm->startConfigPortal(s_ap, s_apPass);
   s_active = true;
   s_stage = Stage::Waiting;
-  s_startedAt = millis();
-  LOGF("[setup] hotspot \"%s\" open, setup page at http://192.168.4.1\n", s_ap);
+  s_openedAt = s_startedAt = millis();
+  LOGF("[setup] hotspot \"%s\" open, password %s, setup page at http://192.168.4.1\n", s_ap, s_apPass);
 }
 
 void loop() {
@@ -229,6 +265,11 @@ void loop() {
       else if (s_stage == Stage::Joined && !on) s_stage = Stage::Waiting;
     }
     if (on) s_startedAt = now;           // as WiFiManager: no timeout while a phone is on
+  }
+  if (s_timeoutMs && !s_usbJoin && s_stage != Stage::Saved && now - s_openedAt >= MAX_OPEN_MS &&
+      s_wm->getConfigPortalActive()) {
+    LOGF("[setup] open for %lu minutes, closing\n", MAX_OPEN_MS / 60000UL);
+    s_wm->stopConfigPortal();            // then handled below like a timeout
   }
 
   if (s_stage == Stage::Joining && !s_usbJoin) {   // the attempt is over
@@ -281,12 +322,20 @@ bool active() { return s_active; }
 Stage stage() { return s_stage; }
 bool phoneOn() { return s_phoneOn; }
 const char* apName() { return s_ap; }
+const char* apPass() { return s_apPass; }
 const char* ssid() { return s_ssid; }
 
+// The earlier of the two limits. While a phone is on, only MAX_OPEN_MS counts
+// (the idle timer keeps restarting), so the countdown on the display moves.
 uint32_t closesInMs() {
   if (!s_active || !s_timeoutMs) return 0;
-  const uint32_t t = millis() - s_startedAt;
-  return t >= s_timeoutMs ? 1 : s_timeoutMs - t;
+  const uint32_t now = millis();
+  const uint32_t open = now - s_openedAt;
+  const uint32_t capLeft = open >= MAX_OPEN_MS ? 1 : MAX_OPEN_MS - open;
+  if (s_phoneOn) return capLeft;
+  const uint32_t idle = now - s_startedAt;
+  const uint32_t idleLeft = idle >= s_timeoutMs ? 1 : s_timeoutMs - idle;
+  return idleLeft < capLeft ? idleLeft : capLeft;
 }
 
 int qrSize() { return currentQr().n; }

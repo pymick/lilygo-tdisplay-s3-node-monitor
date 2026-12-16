@@ -971,8 +971,14 @@ void drawBoot(uint32_t now) {
   else strlcpy(b, "not set", sizeof(b));
   text(b, x + CW, ty + 22, COLOR_MUTED);
   x = textAt("$ ", 8, ty + 32, colorOk);
+#if ENABLE_ARDUINO_OTA
   x = textAt("ota  ", x, ty + 32, COLOR_TEXT);
-  snprintf(b, sizeof(b), "%s.local", cfg.hostname);
+  if (strlen(cfg.otaPass) >= OTA_PASS_MIN) snprintf(b, sizeof(b), "%s.local", cfg.hostname);
+  else strlcpy(b, "off - set ota_pass", sizeof(b));
+#else
+  x = textAt("name ", x, ty + 32, COLOR_TEXT);
+  strlcpy(b, cfg.hostname, sizeof(b));
+#endif
   text(b, x + CW, ty + 32, COLOR_MUTED);
 
   dashes(8, 230, ty + 44);
@@ -1175,6 +1181,9 @@ void drawSetup(uint32_t now) {
         text("  join the hotspot", tx, y + 10, COLOR_TEXT);
         snprintf(b, sizeof(b), "  %s", portal::apName());
         text(b, tx, y + 20, colorOk);
+        snprintf(b, sizeof(b), "  password %s", portal::apPass());
+        text(b, tx, y + 30, colorOk);
+        y += 10;
       }
       y += 36;
       break;
@@ -1194,9 +1203,11 @@ void drawSetup(uint32_t now) {
       text("  camera to join", tx, y + 10, COLOR_TEXT);
       snprintf(b, sizeof(b), "  %s", portal::apName());
       text(b, tx, y + 20, colorOk);
-      text("  # or join it in the", tx, y + 30, COLOR_MUTED);
-      text("  # wi-fi settings", tx, y + 40, COLOR_MUTED);
-      y += 54;
+      snprintf(b, sizeof(b), "  password %s", portal::apPass());
+      text(b, tx, y + 30, colorOk);
+      text("  # or type both in the", tx, y + 40, COLOR_MUTED);
+      text("  # wi-fi settings", tx, y + 50, COLOR_MUTED);
+      y += 64;
       text("2 the setup page opens", tx, y, COLOR_TEXT);
       y += 16;
       text("3 pick your wi-fi, save", tx, y, COLOR_TEXT);

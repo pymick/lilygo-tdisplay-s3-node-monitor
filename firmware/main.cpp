@@ -11,7 +11,7 @@
 //    settings.h      user_config.h + defaults, board pins
 //    cfg.*           runtime settings (NVS, else settings.h defaults)
 //    console.*       serial commands to change the settings
-//    net.*           Wi-Fi (auto-reconnect), NTP, ArduinoOTA
+//    net.*           Wi-Fi (auto-reconnect), NTP, ArduinoOTA (own builds only)
 //    prometheus.*    PromQL queries, node discovery, TCP fallback (own task, core 0)
 //    model.*         per-node data shared between the task and the UI
 //    ui.*            screens, drawn into a PSRAM sprite (loop task, core 1)

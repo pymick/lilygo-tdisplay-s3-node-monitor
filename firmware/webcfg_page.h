@@ -93,8 +93,7 @@ var LABEL = {
   night_mode: 'Night screen', night_start: 'From', night_end: 'Until', night_bl: 'Brightness at night',
   night_saver: 'Animation', night_wake: 'Minutes the stats stay after a button press',
   warn_pct: 'Amber from %', crit_pct: 'Red from %', temp_warn: 'Amber from °C', temp_crit: 'Red from °C',
-  temp_bar_max: 'Temperature bar full at °C', tz: 'Time zone', hostname: 'Network name',
-  ota_pass: 'Password for updates over Wi-Fi'
+  temp_bar_max: 'Temperature bar full at °C', tz: 'Time zone', hostname: 'Network name'
 };
 var PAIRS = {warn_pct: 1, crit_pct: 1, temp_warn: 1, temp_crit: 1, night_start: 1, night_end: 1, prompt_user: 1, prompt_host: 1};
 var CHOICES = {
