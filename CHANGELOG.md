@@ -3,6 +3,23 @@
 All notable changes to the firmware. Versions follow `FW_VERSION` in
 `settings.h`; each release on GitHub is tagged `v<version>`.
 
+## 1.10.1 - 2026-12-19
+
+- **Security:** the display limits each answer from Prometheus to 256 KiB
+  and 5 seconds. A broken or hostile server can no longer stall it or fill
+  its memory; the display marks it offline and checks the machines
+  directly, as when Prometheus is down. A real answer is about 1 KB per
+  machine. Own builds can change the limits (`PROM_MAX_RESPONSE_BYTES`,
+  `PROM_RESPONSE_MS`).
+- The clock is only taken from Prometheus if the time it sends is plausible.
+  Values that aren't numbers (`+Inf`, `NaN`) show as `--`.
+- New console command `factory-reset`: erases all settings and the saved
+  Wi-Fi, then restarts. `reset` keeps the Wi-Fi as before. Use it before
+  giving a display away.
+- The settings page shows how long the display has been running, its free
+  memory and the largest answer from Prometheus so far; the serial log
+  prints the same every hour.
+
 ## 1.10.0 - 2026-12-16
 
 - **Security:** the display no longer accepts firmware over the network

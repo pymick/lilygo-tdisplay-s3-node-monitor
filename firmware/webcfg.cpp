@@ -3,6 +3,7 @@
 #include <WebServer.h>
 #include <ArduinoJson.h>
 #include <esp_system.h>
+#include <esp_heap_caps.h>
 #include "settings.h"
 #include "cfg.h"
 #include "model.h"
@@ -10,6 +11,7 @@
 #include "qr.h"
 #include "tz_list.h"
 #include "fwupdate.h"
+#include "prometheus.h"
 #include "webcfg_page.h"   // the page itself (HTML, CSS, JS in one string)
 
 namespace {
@@ -139,6 +141,12 @@ void handleState() {
   char accent0[8];                              // for the Default button
   snprintf(accent0, sizeof(accent0), "#%06lx", (unsigned long)(ACCENT_COLOR & 0xFFFFFF));
   doc["accent0"] = accent0;
+  JsonObject sys = doc["sys"].to<JsonObject>();   // health, as in the hourly log line
+  sys["up"] = millis() / 1000;
+  sys["free"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  sys["block"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+  sys["low"] = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+  sys["prom"] = prom::largestResponse();
   if (fwupdate::enabled()) {
     JsonObject u = doc["update"].to<JsonObject>();
     u["err"] = fwupdate::lastError();          // last install failed before the restart

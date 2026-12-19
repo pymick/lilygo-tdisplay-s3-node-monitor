@@ -295,7 +295,7 @@ void rateStr(char* b, size_t n, float bps) {
 }
 
 void uptimeStr(char* b, size_t n, float s) {
-  if (isnan(s) || s < 0) { strlcpy(b, "--", n); return; }
+  if (isnan(s) || s < 0 || s >= 4.0e9f) { strlcpy(b, "--", n); return; }   // 4e9: past unsigned long
   const unsigned long t = (unsigned long)s;
   const unsigned long d = t / 86400, h = (t % 86400) / 3600, m = (t % 3600) / 60;
   if (d > 0) snprintf(b, n, "%lud %luh", d, h);

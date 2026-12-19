@@ -29,6 +29,7 @@
 // =============================================================================
 #include <Arduino.h>
 #include <esp_arduino_version.h>
+#include <esp_heap_caps.h>
 #include "settings.h"
 #include "cfg.h"
 #include "console.h"
@@ -45,6 +46,18 @@
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
 #error "Use the esp32 core 2.0.14 (LilyGO's tested version; TFT_eSPI does not work on 3.x)"
 #endif
+
+// Internal RAM (Wi-Fi, TLS, web server) and the largest Prometheus answer,
+// at start and then hourly. Falling numbers over days mean a leak or
+// fragmentation. The settings page shows the same.
+void logHeap() {
+  LOGF("[heap] up %lu h: internal %u KB free, largest block %u KB, lowest %u KB; "
+       "largest Prometheus answer %lu B\n",
+       (unsigned long)(millis() / 3600000UL), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+       (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+       (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
+       (unsigned long)prom::largestResponse());
+}
 
 void setup() {
   Serial.begin(115200);
@@ -63,6 +76,7 @@ void setup() {
   buttons::begin();
   net::begin();         // non-blocking: connects in the background
   prom::begin();        // starts polling once Wi-Fi is up
+  logHeap();
 }
 
 void loop() {
@@ -82,5 +96,11 @@ void loop() {
     ui::openMenu();
   }
   ui::loop();                   // redraw if needed
+
+  static uint32_t heapAt = millis();  // hourly heap line in the log
+  if (millis() - heapAt >= 3600000UL) {
+    heapAt = millis();
+    logHeap();
+  }
   delay(5);                     // ~200 polls/s, leaves time for other tasks
 }

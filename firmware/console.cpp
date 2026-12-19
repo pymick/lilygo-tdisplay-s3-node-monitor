@@ -1,9 +1,12 @@
 #include "console.h"
 #include <Arduino.h>
+#include <WiFi.h>
+#include <nvs_flash.h>
 #include "cfg.h"
 #include "improv.h"
 #include "fwupdate.h"
 #include "portal.h"
+#include "prometheus.h"
 
 namespace {
 
@@ -17,7 +20,8 @@ void help() {
       "  get <key>            show one setting\n"
       "  set <key> <value>    save a setting (applied after reboot)\n"
       "  unset <key>          back to the build default\n"
-      "  reset                remove all saved settings\n"
+      "  reset                remove the saved settings (Wi-Fi stays)\n"
+      "  factory-reset        erase the settings AND the saved Wi-Fi, then restart\n"
       "  reboot               restart and apply saved settings\n"
       "  wifi-setup           open the setup hotspot (QR code on the display)\n"
       "examples:\n"
@@ -96,6 +100,21 @@ void run(char* line) {
   } else if (!strcmp(cmd, "reset")) {
     cfg_store::resetAll();
     Serial.println("all saved settings removed. type \"reboot\" to apply");
+  } else if (!strcmp(cmd, "factory-reset")) {
+    // Everything the display keeps lives in NVS: our settings, the machine
+    // list, update state and, in the Wi-Fi driver's own namespace, the Wi-Fi
+    // password. Erase the whole partition. Wi-Fi is stopped first, as it
+    // writes there. Values compiled into an own build (user_config.h) stay.
+    Serial.println("erasing all settings and the saved Wi-Fi, then restarting");
+    Serial.flush();
+    prom::pause(true);
+    fwupdate::markGood();                     // a restart must not roll back a new firmware
+    WiFi.mode(WIFI_OFF);
+    const esp_err_t err = nvs_flash_erase();
+    if (err != ESP_OK) Serial.printf("erase failed: %s\n", esp_err_to_name(err));
+    Serial.flush();
+    delay(100);
+    ESP.restart();
   } else if (!strcmp(cmd, "wifi-setup")) {
     Serial.println("opening the setup hotspot, see the display");
     portal::start(true);

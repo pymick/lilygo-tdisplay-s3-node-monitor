@@ -262,7 +262,8 @@ set prom_host 192.168.1.20
 set static_ip 192.168.1.50             with gateway and subnet
 set tz CET-1CEST,M3.5.0,M10.5.0/3
 unset prom_job                         back to the default
-reset                                  remove the saved settings (to wipe everything, see below)
+reset                                  remove the saved settings (Wi-Fi stays)
+factory-reset                          erase the settings and the saved Wi-Fi, then restart
 reboot                                 apply
 wifi-setup                             open the setup hotspot (QR code)
 ```
@@ -276,12 +277,13 @@ its power from a server's USB port, every program on that server that can
 open the serial port (`/dev/ttyACM0`) can do the same. If you don't want
 that, power it from a USB charger or through a charge-only cable.
 
-**Giving the display away.** `reset` removes the saved settings, but
-leftovers, such as the Wi-Fi password, can stay readable in the flash. To
-wipe it completely, connect it on the
-[installer page](#install-from-your-browser) and pick **Erase User Data**.
-That option shows up once the display runs the latest version; if the page
-offers **Update** instead, update first, then connect again.
+**Giving the display away.** Type `factory-reset` in the console: it
+erases everything the display has saved, the Wi-Fi password included, and
+restarts it as new (on 1.10.1 and later). `reset` alone keeps the Wi-Fi.
+The installer page can do the same: connect the display there and pick
+**Erase User Data**. That option shows up once the display runs the latest
+version; if the page offers **Update** instead, update first, then connect
+again.
 
 ## License
 

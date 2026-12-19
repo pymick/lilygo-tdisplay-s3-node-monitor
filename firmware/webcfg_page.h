@@ -366,6 +366,13 @@ function build() {
 function firmwareSection() {
   var out = el('div');
   var s = el('section', {id: 'fw'}, el('h2', {text: 'Firmware'}), el('p', {class: 'note', text: 'This is version ' + S.fw + '.'}), out);
+  if (S.sys) {                                   // health; numbers that fall over days mean a leak
+    var kb = function (b) { return (b / 1024).toFixed(b < 10240 ? 1 : 0) + ' KB'; };
+    var up = S.sys.up, d = Math.floor(up / 86400), h = Math.floor(up % 86400 / 3600);
+    s.insertBefore(el('p', {class: 'note', text: 'Running for ' + (d ? d + ' d ' : '') + h + ' h. Memory: ' + kb(S.sys.free) +
+      ' free, largest block ' + kb(S.sys.block) + ', lowest ' + kb(S.sys.low) + '. Largest Prometheus answer: ' +
+      kb(S.sys.prom) + '.'}), out);
+  }
   if (!S.update) return s;                       // updates are off in this build
   if (S.update.back) out.appendChild(el('p', {class: 'err', text: S.update.back + ' was installed but did not start ' +
     'properly, so the display went back to ' + S.fw + '.'}));

@@ -5,7 +5,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "1.10.0"
+#define FW_VERSION "1.10.1"
 
 // Board pins, checked against LilyGO's T-Display-S3 pin_config.h
 // (examples/*/pin_config.h) and the pin map in their README.
@@ -115,7 +115,16 @@ static_assert(sizeof(OTA_PASSWORD) == 1 || sizeof(OTA_PASSWORD) > OTA_PASS_MIN,
   #define HTTP_CONNECT_TIMEOUT_MS 1500
 #endif
 #ifndef HTTP_TIMEOUT_MS
-  #define HTTP_TIMEOUT_MS 3000
+  #define HTTP_TIMEOUT_MS 3000                 // longest pause inside one answer
+#endif
+// Limits for one Prometheus answer: a broken or hostile server can't hold the
+// display or fill its memory. The largest answer is the sparkline, about 1 KB
+// per machine in the job (26 KB with 24), so 256 KiB leaves room for ~240.
+#ifndef PROM_MAX_RESPONSE_BYTES
+  #define PROM_MAX_RESPONSE_BYTES (256UL * 1024UL)
+#endif
+#ifndef PROM_RESPONSE_MS
+  #define PROM_RESPONSE_MS 5000                // whole request, connect included
 #endif
 #ifndef PROBE_TIMEOUT_MS
   #define PROBE_TIMEOUT_MS 800
